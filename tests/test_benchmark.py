@@ -34,3 +34,20 @@ def test_synthetic_benchmark(tmp_path):
         assert res["parts"][part]["clean"]["f1"] >= floor, (part, res["parts"][part])
     assert (tmp_path / "project" / "song.scraft").exists()
     assert (tmp_path / "project" / "renders" / "preview.wav").exists()
+
+
+# Full pipeline from one mixed file, Demucs included. Needs Demucs and its model download (~80 MB):
+#     SUNO2DAW_FROM_MIX=1 SOUNDCRAFT_CLI=... pytest tests/test_benchmark.py
+@pytest.mark.skipif(not os.environ.get("SUNO2DAW_FROM_MIX"), reason="set SUNO2DAW_FROM_MIX=1 (needs Demucs)")
+def test_synthetic_benchmark_from_mix(tmp_path):
+    pytest.importorskip("demucs")
+    bench = Path(__file__).resolve().parents[1] / "bench" / "synthetic.py"
+    proc = subprocess.run([sys.executable, str(bench), "--soundcraft", CLI, "--work", str(tmp_path), "--from-mix",
+                           "--json"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    res = json.loads(proc.stdout[proc.stdout.index("{"):])
+    assert res["tempo"]["detected"] == pytest.approx(104.0, abs=0.1)
+    assert res["parts"]["Drums"]["clean"]["f1"] >= 0.85
+    assert res["parts"]["Bass"]["clean"]["f1"] >= 0.6
+    assert res["song_pitched"]["f1"] >= 0.62  # all pitched parts pooled (~0.72 at release; Demucs varies a little)
+    assert "vocals" in res["skipped_stems"]  # the benchmark song has no voice

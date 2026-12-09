@@ -13,6 +13,7 @@ import numpy as np
 import soundfile as sf
 
 from . import analyze as an
+from .bleed import PitchEnergy, drop_weak, remove_bleed, stem_level_db
 from .build import Part, SessionPlan, audio_offset_seconds, find_soundcraft_cli, lead_in_beats, run_script
 from .clean import clean_part, retime
 from .notes import DRUM_CHANNEL, write_midi
@@ -33,6 +34,8 @@ class Options:
     soundcraft_cli: str | None = None
     render: bool = True
     demucs_model: str = "htdemucs_6s"
+    stem_gate_db: float = -30.0  # skip stems this far below the mix
+    remove_bleed: bool = True
     log: callable = print
     extra: dict = field(default_factory=dict)
 
@@ -84,23 +87,44 @@ def run(opt: Options) -> dict:
     log(f"tempo {a.bpm:.2f} BPM, key {a.key} (confidence {a.key_confidence:.2f}), "
         f"first downbeat at {a.first_downbeat:.3f}s")
 
-    # 3-4. Transcribe and clean each part.
+    # 3. Skip stems that hold only residue (the vocal stem of an instrumental, say).
+    levels = {k: stem_level_db(p, mix) for k, p in stems.items()}
+    gated = {k for k, db in levels.items() if db < opt.stem_gate_db}
+    for k in sorted(gated):
+        log(f"  skipping {k}: {levels[k]:.1f} dB below the mix (gate {opt.stem_gate_db:.0f} dB)")
+    stems = {k: p for k, p in stems.items() if k not in gated}
+
+    # 4. Transcribe every part, then remove bleed between stems, then clean each part.
     lead = lead_in_beats(a)
-    parts: list[Part] = []
-    for key, stem in stems.items():
-        role = role_of(key)
-        part = Part(key, role, None, stem)
-        if role.transcriber != "none":
-            raw = transcribe(stem, role)
-            ch = DRUM_CHANNEL if role.transcriber == "drums" else 0
-            write_midi(out / "midi" / "raw" / f"{part.track_name}.mid", retime(raw, a, lead), a.bpm,
-                       name=part.track_name, channel=ch)
-            cleaned = clean_part(raw, role, a, lead, snap_to_key=opt.snap_to_key, strength=opt.quantize_strength)
-            part.midi = write_midi(out / "midi" / f"{part.track_name}.mid", cleaned, a.bpm,
-                                   name=part.track_name, channel=ch)
-            part.notes = len(cleaned)
-            log(f"  {part.track_name}: {len(raw)} raw notes -> {len(cleaned)} after cleanup")
-        parts.append(part)
+    parts = [Part(key, role_of(key), None, stem) for key, stem in stems.items()]
+    raw: dict[str, list] = {}
+    for part in parts:
+        if part.role.transcriber != "none":
+            raw[part.key] = transcribe(part.stem, part.role)
+    pitched = {k: v for k, v in raw.items() if role_of(k).transcriber != "drums"}
+    if opt.remove_bleed and pitched:
+        energies = {k: PitchEnergy(stems[k]) for k in pitched}
+        if len(pitched) > 1:
+            pitched, dropped = remove_bleed(pitched, energies)
+            if any(dropped.values()):
+                log("  bleed removed: " + ", ".join(f"{k} -{n}" for k, n in dropped.items() if n))
+        for k in pitched:
+            pitched[k], n_weak = drop_weak(pitched[k], energies[k])
+            if n_weak:
+                log(f"  {k}: dropped {n_weak} notes with no energy at their pitch")
+        raw.update(pitched)
+    for part in parts:
+        if part.key not in raw:
+            continue
+        role, notes = part.role, raw[part.key]
+        ch = DRUM_CHANNEL if role.transcriber == "drums" else 0
+        write_midi(out / "midi" / "raw" / f"{part.track_name}.mid", retime(notes, a, lead), a.bpm,
+                   name=part.track_name, channel=ch)
+        cleaned = clean_part(notes, role, a, lead, snap_to_key=opt.snap_to_key, strength=opt.quantize_strength)
+        part.midi = write_midi(out / "midi" / f"{part.track_name}.mid", cleaned, a.bpm,
+                               name=part.track_name, channel=ch)
+        part.notes = len(cleaned)
+        log(f"  {part.track_name}: {len(notes)} raw notes -> {len(cleaned)} after cleanup")
 
     # 5. Session.
     plan = SessionPlan(a, parts, mix=mix, keep_vocal_audio=opt.keep_vocal_audio)
@@ -108,6 +132,7 @@ def run(opt: Options) -> dict:
     report = {
         "analysis": json.loads((out / "analysis.json").read_text()),
         "audio_offset_seconds": round(audio_offset_seconds(a), 4),
+        "skipped_stems": {k: round(levels[k], 1) for k in sorted(gated)},
         "parts": [{"part": p.key, "track": p.track_name, "stem": str(p.stem), "notes": p.notes,
                    "midi": str(p.midi) if p.midi else None} for p in parts],
         "script": str(script),

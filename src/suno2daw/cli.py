@@ -27,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--soundcraft", help="path to soundcraft-cli (default: found on PATH)")
     r.add_argument("--no-render", action="store_true", help="write the steps without building the session")
     r.add_argument("--model", default="htdemucs_6s", help="Demucs model (default htdemucs_6s)")
+    r.add_argument("--stem-gate", type=float, default=-30.0, metavar="DB",
+                   help="skip stems quieter than this relative to the mix (default -30)")
+    r.add_argument("--keep-bleed", action="store_true", help="don't remove notes that bleed between stems")
 
     a = sub.add_parser("analyze", help="tempo, downbeat and key of a song")
     a.add_argument("song", type=Path)
@@ -51,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
                 parts=set(args.parts.split(",")) if args.parts else None,
                 keep_vocal_audio=not args.no_vocal_audio, soundcraft_cli=args.soundcraft,
                 render=not args.no_render, demucs_model=args.model,
+                stem_gate_db=args.stem_gate, remove_bleed=not args.keep_bleed,
                 log=lambda m: print(m, file=sys.stderr),
             )
             report = run(opt)

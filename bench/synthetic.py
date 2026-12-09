@@ -132,10 +132,29 @@ def read_beats(path: Path) -> list[BeatNote]:
     return sorted(out, key=lambda n: (n.start, n.pitch))
 
 
+# Where Demucs (htdemucs_6s) should put each part of the benchmark song, for --from-mix scoring.
+EXPECTED_ROLE = {"Drums": "drums", "Bass": "bass", "Keys": "piano", "Synth": "other", "Vocal": "vocals"}
+
+
+def mix_stems(stems: Path, dest: Path) -> Path:
+    import numpy as np
+    import soundfile as sf
+    data, sr = [], None
+    for f in sorted(stems.glob("*.wav")):
+        x, sr = sf.read(str(f), always_2d=True)
+        data.append(x)
+    n = max(len(x) for x in data)
+    mix = np.sum([np.pad(x, ((0, n - len(x)), (0, 0))) for x in data], axis=0)
+    sf.write(str(dest), mix / max(1.0, float(np.abs(mix).max()) / 0.9), sr)
+    return dest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--soundcraft", required=True)
     ap.add_argument("--work", type=Path, required=True)
+    ap.add_argument("--from-mix", action="store_true",
+                    help="mix the rendered stems into one file and run the full pipeline on it, Demucs included")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
@@ -144,29 +163,71 @@ def main() -> None:
 
     from suno2daw.pipeline import Options, run
     out = args.work / "project"
-    report = run(Options(out=out, stems=stems, soundcraft_cli=args.soundcraft, log=lambda m: print(m, file=sys.stderr)))
+    log = lambda m: print(m, file=sys.stderr)  # noqa: E731
+    if args.from_mix:
+        mix = mix_stems(stems, args.work / "mix.wav")
+        report = run(Options(out=out, mix=mix, soundcraft_cli=args.soundcraft, log=log))
+    else:
+        report = run(Options(out=out, stems=stems, soundcraft_cli=args.soundcraft, log=log))
     a = report["analysis"]
-    results = {"tempo": {"truth": BPM, "detected": a["bpm"]},
+    results = {"mode": "from-mix" if args.from_mix else "stems",
+               "tempo": {"truth": BPM, "detected": a["bpm"]},
                "first_downbeat": {"truth": OFFSET, "detected": a["first_downbeat"]},
                "key": a["key"], "parts": {}}
     shift = 4.0  # suno2daw's one-bar lead-in
-    for p in report["parts"]:
-        name = Path(p["stem"]).stem.split(" - ")[-1]
-        if not p["midi"] or name not in parts:
+    by_role = {p["part"]: p for p in report["parts"] if p["midi"]}
+    for name, truth in parts.items():
+        if args.from_mix:
+            p = by_role.get(EXPECTED_ROLE[name])
+        else:
+            p = next((q for q in report["parts"] if q["midi"] and Path(q["stem"]).stem.split(" - ")[-1] == name), None)
+        if p is None:
+            results["parts"][name] = {"missing": True}
             continue
+        midi = Path(p["midi"])
         results["parts"][name] = {
-            "raw": f1(parts[name], read_beats(out / "midi" / "raw" / Path(p["midi"]).name), shift),
-            "clean": f1(parts[name], read_beats(Path(p["midi"])), shift),
+            "track": p["track"],
+            "raw": f1(truth, read_beats(out / "midi" / "raw" / midi.name), shift),
+            "clean": f1(truth, read_beats(midi), shift),
         }
+        if args.from_mix:
+            # Demucs may route a synth part to another stem: also report the best-scoring track.
+            best = max(by_role.values(), key=lambda q: f1(truth, read_beats(Path(q["midi"])), shift)["f1"])
+            results["parts"][name]["best_track"] = {
+                "track": best["track"], **f1(truth, read_beats(Path(best["midi"])), shift)}
+    # Song level, pitched parts pooled: was every played note captured by some track (recall), and how
+    # many transcribed notes are real notes of the song (precision)? Independent of which stem got what.
+    truth_all = [n for k, v in parts.items() if k != "Drums" for n in v]
+    est_all = [n for q in report["parts"] if q["midi"] and q["part"].split(":")[0] != "drums"
+               for n in read_beats(Path(q["midi"]))]
+    hit_t = sum(any(e.pitch == t.pitch and abs(e.start - (t.start + shift)) <= TOL for e in est_all) for t in truth_all)
+    hit_e = sum(any(e.pitch == t.pitch and abs(e.start - (t.start + shift)) <= TOL for t in truth_all) for e in est_all)
+    sp, sr_ = hit_e / max(1, len(est_all)), hit_t / max(1, len(truth_all))
+    results["song_pitched"] = {"precision": round(sp, 3), "recall": round(sr_, 3),
+                               "f1": round(2 * sp * sr_ / (sp + sr_), 3) if sp + sr_ else 0.0,
+                               "ref": len(truth_all), "est": len(est_all)}
+    results["skipped_stems"] = report.get("skipped_stems", {})
     if args.json:
         print(json.dumps(results, indent=2))
         return
-    print(f"tempo {a['bpm']} (truth {BPM}); first downbeat {a['first_downbeat']}s (truth {OFFSET}); key {a['key']}")
-    print(f"{'part':8} {'raw F1':>7} {'clean F1':>9} {'clean P':>8} {'clean R':>8}  notes ref/est")
+    print(f"[{results['mode']}] tempo {a['bpm']} (truth {BPM}); first downbeat {a['first_downbeat']}s "
+          f"(truth {OFFSET}); key {a['key']}")
+    print(f"{'part':8} {'track':14} {'raw F1':>7} {'clean F1':>9} {'clean P':>8} {'clean R':>8}  notes ref/est")
     for name, r in results["parts"].items():
+        if r.get("missing"):
+            print(f"{name:8} (no transcribed track)")
+            continue
         c = r["clean"]
-        print(f"{name:8} {r['raw']['f1']:7.2f} {c['f1']:9.2f} {c['precision']:8.2f} {c['recall']:8.2f}  "
-              f"{c['ref']}/{c['est']}")
+        line = (f"{name:8} {r['track']:14} {r['raw']['f1']:7.2f} {c['f1']:9.2f} {c['precision']:8.2f} "
+                f"{c['recall']:8.2f}  {c['ref']}/{c['est']}")
+        if "best_track" in r and r["best_track"]["track"] != r["track"]:
+            line += f"   (best: {r['best_track']['track']} F1 {r['best_track']['f1']:.2f})"
+        print(line)
+    sp = results["song_pitched"]
+    print(f"song (pitched parts pooled): F1 {sp['f1']:.2f}  precision {sp['precision']:.2f}  "
+          f"recall {sp['recall']:.2f}  notes {sp['ref']}/{sp['est']}")
+    if results["skipped_stems"]:
+        print("skipped stems (dB vs mix): " + ", ".join(f"{k} {v}" for k, v in results["skipped_stems"].items()))
 
 
 if __name__ == "__main__":

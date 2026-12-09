@@ -37,7 +37,8 @@ echo "== Demucs weights (htdemucs_6s) into $PREFIX/models"
 # Demucs fetches from Hugging Face (newer releases) or Meta's server (older): cache both places in the bundle.
 TORCH_HOME="$PREFIX/models" HF_HOME="$PREFIX/models/hf" \
   "$PREFIX/venv/bin/python" -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
-find "$PREFIX/models" -type f \( -name '*.th' -o -name '*.safetensors' -o -name '*.bin' \) | grep -q . \
+# (Hugging Face keeps files as hash-named blobs, so look for size, not extension.)
+find "$PREFIX/models" -type f -size +10M | grep -q . \
   || { echo "Demucs weights did not land in $PREFIX/models"; find "$PREFIX/models" | head; exit 1; }
 
 mkdir -p "$PREFIX/bin"

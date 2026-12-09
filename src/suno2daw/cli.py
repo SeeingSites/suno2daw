@@ -150,7 +150,9 @@ def doctor() -> int:
     import os
     models = os.environ.get("SUNO2DAW_MODELS")
     if models:
-        weights = [f for f in Path(models).rglob("*") if f.suffix in (".th", ".safetensors", ".bin")]
+        # Hugging Face stores weights as hash-named blobs: count real files over 10 MB.
+        weights = [f for f in Path(models).rglob("*")
+                   if f.is_file() and not f.is_symlink() and f.stat().st_size > 10_000_000]
         line(bool(weights), f"Demucs weights bundled in {models} ({len(weights)} files)",
              "they download on first use (Hugging Face or dl.fbaipublicfiles.com)")
     print("ready" if ok else "not ready: fix the MISSING lines above")

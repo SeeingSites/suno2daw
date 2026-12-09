@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61,<70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "suno2daw"
+version = "0.1.0"
+description = "Turn an AI-generated song into stems, clean MIDI and an editable SoundCraft session that Claude can produce over MCP"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10,<3.12"
+dependencies = [
+    "numpy>=1.23,<2",
+    "librosa>=0.10",
+    "soundfile>=0.12",
+    "scipy>=1.9",
+    "mido>=1.3",
+    "setuptools<70",          # resampy (via basic-pitch) still imports pkg_resources
+]
+
+[project.optional-dependencies]
+transcribe = ["basic-pitch[onnx]>=0.4"]
+separate = ["demucs>=4.0"]
+all = ["basic-pitch[onnx]>=0.4", "demucs>=4.0"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+suno2daw = "suno2daw.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+suno2daw = ["templates/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

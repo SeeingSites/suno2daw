@@ -2,7 +2,5 @@
 # Put the commands on PATH.
 mkdir -p /usr/local/bin
 ln -sf /opt/suno2daw/bin/suno2daw /usr/local/bin/suno2daw
-if [ -x /Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli ]; then
-  ln -sf /Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli /usr/local/bin/soundcraft-cli
-fi
+ln -sf /opt/suno2daw/bin/soundcraft-cli /usr/local/bin/soundcraft-cli
 exit 0

@@ -5,7 +5,8 @@
 # What the package installs:
 #   /opt/suno2daw/            Python 3.11 (standalone), a venv with suno2daw + Demucs + Basic Pitch,
 #                             the Demucs htdemucs_6s weights (works offline), bin/suno2daw, uninstall.sh
-#   /Applications/SoundCraft.app   the official signed + notarized SoundCraft release (it carries soundcraft-cli)
+#   /opt/suno2daw/bin/soundcraft-cli   SoundCraft's standalone signed + notarized CLI (same release)
+#   /Applications/SoundCraft.app   the official signed + notarized SoundCraft app
 #   /usr/local/bin/suno2daw, /usr/local/bin/soundcraft-cli   links (postinstall)
 #
 # Needs: uv (https://docs.astral.sh/uv/), gh (to fetch the SoundCraft release), sudo (the venv is built in
@@ -33,16 +34,20 @@ uv venv --python "$PY" "$PREFIX/venv"
 uv pip install --python "$PREFIX/venv/bin/python" "$ROOT_DIR[all]"
 
 echo "== Demucs weights (htdemucs_6s) into $PREFIX/models"
-TORCH_HOME="$PREFIX/models" "$PREFIX/venv/bin/python" -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
+# Demucs fetches from Hugging Face (newer releases) or Meta's server (older): cache both places in the bundle.
+TORCH_HOME="$PREFIX/models" HF_HOME="$PREFIX/models/hf" \
+  "$PREFIX/venv/bin/python" -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
+find "$PREFIX/models" -type f \( -name '*.th' -o -name '*.safetensors' -o -name '*.bin' \) | grep -q . \
+  || { echo "Demucs weights did not land in $PREFIX/models"; find "$PREFIX/models" | head; exit 1; }
 
 mkdir -p "$PREFIX/bin"
 cat > "$PREFIX/bin/suno2daw" <<'SH'
 #!/bin/sh
-# suno2daw launcher: offline Demucs weights, and the soundcraft-cli inside SoundCraft.app.
+# suno2daw launcher: the bundled models (offline) and the bundled soundcraft-cli.
+export SUNO2DAW_MODELS=/opt/suno2daw/models
 export TORCH_HOME="${TORCH_HOME:-/opt/suno2daw/models}"
-if [ -z "${SOUNDCRAFT_CLI:-}" ] && [ -x /Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli ]; then
-  export SOUNDCRAFT_CLI=/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli
-fi
+export HF_HOME="${HF_HOME:-/opt/suno2daw/models/hf}"
+export SOUNDCRAFT_CLI="${SOUNDCRAFT_CLI:-/opt/suno2daw/bin/soundcraft-cli}"
 exec /opt/suno2daw/venv/bin/suno2daw "$@"
 SH
 chmod 755 "$PREFIX/bin/suno2daw"
@@ -51,17 +56,25 @@ cp "$ROOT_DIR/LICENSE" "$PREFIX/LICENSE"
 cp "$ROOT_DIR/docs/WALKTHROUGH.md" "$PREFIX/WALKTHROUGH.md"
 find "$PREFIX" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
-echo "== SoundCraft.app (official release)"
-mkdir -p "$WORK/dmg" "$WORK/app-root"
-gh release download ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R storytold/soundcraft -p '*-macos-universal.dmg' -D "$WORK/dmg"
-DMG="$(ls "$WORK"/dmg/*.dmg | head -1)"
+echo "== SoundCraft (official release: the app, and the standalone signed soundcraft-cli)"
+mkdir -p "$WORK/dl" "$WORK/app-root" "$WORK/cli"
+gh release view ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R storytold/soundcraft --json tagName,assets \
+  --jq '.tagName, (.assets[].name)'
+gh release download ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R storytold/soundcraft -D "$WORK/dl" \
+  -p '*-macos-universal.dmg' -p 'soundcraft-cli-*-macos-universal.zip'
+DMG="$(ls "$WORK"/dl/*.dmg | head -1)"
 MNT="$WORK/mnt"; mkdir -p "$MNT"
 hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
 APP="$(find "$MNT" -maxdepth 2 -name '*.app' -print | head -1)"
 ditto "$APP" "$WORK/app-root/SoundCraft.app"
 hdiutil detach "$MNT" >/dev/null
 codesign --verify --deep --strict "$WORK/app-root/SoundCraft.app"
-test -x "$WORK/app-root/SoundCraft.app/Contents/MacOS/soundcraft-cli"
+ditto -x -k "$(ls "$WORK"/dl/soundcraft-cli-*.zip | head -1)" "$WORK/cli"
+CLI="$(find "$WORK/cli" -type f -name soundcraft-cli | head -1)"
+[ -n "$CLI" ] || { echo "no soundcraft-cli in the CLI zip"; find "$WORK/cli"; exit 1; }
+codesign --verify --strict "$CLI"
+ditto "$CLI" "$PREFIX/bin/soundcraft-cli"
+"$PREFIX/bin/soundcraft-cli" --version
 basename "$DMG" > "$PREFIX/SOUNDCRAFT_VERSION"
 
 echo "== packages"

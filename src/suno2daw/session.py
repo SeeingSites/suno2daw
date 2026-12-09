@@ -19,8 +19,9 @@ MAC_APP_CLI = "/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli"
 
 def find_cli(explicit: str | None = None) -> str:
     """soundcraft-cli: the given path, $SOUNDCRAFT_CLI, PATH, then the copy inside SoundCraft.app."""
-    candidates = [explicit, os.environ.get("SOUNDCRAFT_CLI"), shutil.which("soundcraft-cli"), MAC_APP_CLI,
-                  str(Path.home() / "Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli")]
+    candidates = [explicit, os.environ.get("SOUNDCRAFT_CLI"), shutil.which("soundcraft-cli"),
+                  "/opt/suno2daw/bin/soundcraft-cli", str(Path.home() / ".suno2daw/bin/soundcraft-cli"),
+                  MAC_APP_CLI, str(Path.home() / "Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli")]
     for c in candidates:
         if c and Path(c).is_file():
             return c

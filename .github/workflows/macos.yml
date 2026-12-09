@@ -55,7 +55,8 @@ jobs:
 
       - name: Benchmark from one mixed file (Demucs with the bundled weights)
         run: |
-          TORCH_HOME=/opt/suno2daw/models SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
+          TORCH_HOME=/opt/suno2daw/models HF_HOME=/opt/suno2daw/models/hf HF_HUB_OFFLINE=1 \
+          SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
             --soundcraft /usr/local/bin/soundcraft-cli --work "$RUNNER_TEMP/mix" --from-mix | tee "$RUNNER_TEMP/mix.txt"
 
       - name: suno2daw run on an AAC (.m4a) file, then edit and undo the session
@@ -110,7 +111,7 @@ jobs:
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           suno2daw doctor
-          CLI=/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli
-          [ -x "$CLI" ] || CLI="$HOME/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli"
-          SUNO2DAW_USE_INSTALLED=1 "$HOME/.suno2daw/venv/bin/python" bench/synthetic.py --soundcraft "$CLI" \
+          test -d /Applications/SoundCraft.app || test -d "$HOME/Applications/SoundCraft.app"
+          SUNO2DAW_USE_INSTALLED=1 "$HOME/.suno2daw/venv/bin/python" bench/synthetic.py \
+            --soundcraft "$HOME/.suno2daw/bin/soundcraft-cli" \
             --work "$RUNNER_TEMP/b"

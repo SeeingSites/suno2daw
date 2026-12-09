@@ -148,11 +148,11 @@ def doctor() -> int:
     except RuntimeError as e:
         line(False, "SoundCraft CLI", str(e))
     import os
-    th = os.environ.get("TORCH_HOME")
-    if th:
-        weights = list(Path(th).glob("hub/checkpoints/*.th"))
-        line(bool(weights), f"Demucs weights cached in {th} ({len(weights)} files)",
-             "they download on first use (needs dl.fbaipublicfiles.com)")
+    models = os.environ.get("SUNO2DAW_MODELS")
+    if models:
+        weights = [f for f in Path(models).rglob("*") if f.suffix in (".th", ".safetensors", ".bin")]
+        line(bool(weights), f"Demucs weights bundled in {models} ({len(weights)} files)",
+             "they download on first use (Hugging Face or dl.fbaipublicfiles.com)")
     print("ready" if ok else "not ready: fix the MISSING lines above")
     return 0 if ok else 1
 

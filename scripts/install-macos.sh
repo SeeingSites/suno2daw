@@ -41,43 +41,49 @@ uv pip install --python "$HOME_DIR/venv/bin/python" "$SPEC"
 
 if [ -z "${SKIP_MODELS:-}" ]; then
   say "Downloading the Demucs separation model (~80 MB)"
-  TORCH_HOME="$HOME_DIR/models" "$HOME_DIR/venv/bin/python" -c \
+  TORCH_HOME="$HOME_DIR/models" HF_HOME="$HOME_DIR/models/hf" "$HOME_DIR/venv/bin/python" -c \
     "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
 fi
 
 cat > "$BIN_DIR/suno2daw" <<SH
 #!/bin/sh
+export SUNO2DAW_MODELS="$HOME_DIR/models"
 export TORCH_HOME="\${TORCH_HOME:-$HOME_DIR/models}"
-for app in /Applications/SoundCraft.app "\$HOME/Applications/SoundCraft.app"; do
-  if [ -z "\${SOUNDCRAFT_CLI:-}" ] && [ -x "\$app/Contents/MacOS/soundcraft-cli" ]; then
-    export SOUNDCRAFT_CLI="\$app/Contents/MacOS/soundcraft-cli"
-  fi
-done
+export HF_HOME="\${HF_HOME:-$HOME_DIR/models/hf}"
+export SOUNDCRAFT_CLI="\${SOUNDCRAFT_CLI:-$HOME_DIR/bin/soundcraft-cli}"
 exec "$HOME_DIR/venv/bin/suno2daw" "\$@"
 SH
 chmod 755 "$BIN_DIR/suno2daw"
 
 if [ -z "${SKIP_SOUNDCRAFT:-}" ]; then
-  if [ -d /Applications/SoundCraft.app ] || [ -d "$HOME/Applications/SoundCraft.app" ]; then
-    say "SoundCraft.app already installed"
-  else
-    say "Downloading SoundCraft (latest official release)"
-    URL="$("$HOME_DIR/venv/bin/python" - <<'PY'
-import json, urllib.request
+  say "Downloading SoundCraft (latest official release)"
+  TMP="$(mktemp -d)"
+  "$HOME_DIR/venv/bin/python" - "$TMP" <<'PY'
+import json, sys, urllib.request
 rel = json.load(urllib.request.urlopen("https://api.github.com/repos/storytold/soundcraft/releases/latest"))
-print(next(a["browser_download_url"] for a in rel["assets"] if a["name"].endswith("-macos-universal.dmg")))
+want = {"cli.zip": lambda n: n.startswith("soundcraft-cli-") and n.endswith("-macos-universal.zip"),
+        "soundcraft.dmg": lambda n: n.endswith("-macos-universal.dmg") and not n.startswith("soundcraft-cli-")}
+for kind, ok in want.items():
+    asset = next(a for a in rel["assets"] if ok(a["name"]))
+    print(f"  {asset['name']}")
+    urllib.request.urlretrieve(asset["browser_download_url"], f"{sys.argv[1]}/{kind}")
 PY
-)"
-    TMP="$(mktemp -d)"
-    curl -fL --progress-bar -o "$TMP/soundcraft.dmg" "$URL"
+  mkdir -p "$HOME_DIR/bin"
+  ditto -x -k "$TMP/cli.zip" "$TMP/cli-x"
+  ditto "$(find "$TMP/cli-x" -type f -name soundcraft-cli | head -1)" "$HOME_DIR/bin/soundcraft-cli"
+  chmod 755 "$HOME_DIR/bin/soundcraft-cli"
+  ln -sf "$HOME_DIR/bin/soundcraft-cli" "$BIN_DIR/soundcraft-cli"
+  if [ -d /Applications/SoundCraft.app ] || [ -d "$HOME/Applications/SoundCraft.app" ]; then
+    say "SoundCraft.app already installed (kept as is)"
+  else
     hdiutil attach -nobrowse -readonly -mountpoint "$TMP/mnt" "$TMP/soundcraft.dmg" >/dev/null
     APP="$(find "$TMP/mnt" -maxdepth 2 -name '*.app' -print | head -1)"
     DEST=/Applications; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
     ditto "$APP" "$DEST/SoundCraft.app"
     hdiutil detach "$TMP/mnt" >/dev/null
-    rm -rf "$TMP"
     say "SoundCraft installed in $DEST"
   fi
+  rm -rf "$TMP"
 fi
 
 case ":$PATH:" in

@@ -1,0 +1,120 @@
+"""Shell-only session editing, for agents (and people) without an MCP client.
+
+Each call runs ``soundcraft-cli`` once on a saved session: open, run commands, save back. SoundCraft's
+undo history lives in its process, so every edit first copies the session to
+``.suno2daw-backups/`` beside it, and ``undo`` restores the newest copy.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+MAC_APP_CLI = "/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli"
+
+
+def find_cli(explicit: str | None = None) -> str:
+    """soundcraft-cli: the given path, $SOUNDCRAFT_CLI, PATH, then the copy inside SoundCraft.app."""
+    candidates = [explicit, os.environ.get("SOUNDCRAFT_CLI"), shutil.which("soundcraft-cli"), MAC_APP_CLI,
+                  str(Path.home() / "Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli")]
+    for c in candidates:
+        if c and Path(c).is_file():
+            return c
+    raise RuntimeError("soundcraft-cli not found: install SoundCraft, put soundcraft-cli on PATH, "
+                       "or set SOUNDCRAFT_CLI")
+
+
+def _run(cli: str, args: list[str]) -> subprocess.CompletedProcess:
+    env = {**os.environ, "SOUNDCRAFT_NO_PREFS": "1"}
+    proc = subprocess.run([cli, *args], capture_output=True, text=True, env=env)
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stdout + proc.stderr).strip()[-3000:] or f"soundcraft-cli exited {proc.returncode}")
+    return proc
+
+
+def inspect(session: str | Path, cli: str | None = None, *, full: bool = False) -> dict:
+    """The session's state. Without ``full``: a compact summary sized for an agent's context."""
+    proc = _run(find_cli(cli), ["run", "--in", str(session), "--inspect", "--compact"])
+    line = next(ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("{"))
+    data = json.loads(line)
+    if full:
+        return data
+    tracks = []
+    for t in data.get("tracks", []):
+        tracks.append({
+            "name": t["name"], "kind": t["kind"], "instrument": t.get("instrument"),
+            "volume_db": t.get("volume_db"), "mute": t.get("mute"), "solo": t.get("solo"),
+            "inserts": [i.get("plugin", i) if isinstance(i, dict) else i for i in t.get("inserts", [])],
+            "sends": t.get("sends", []),
+            "clips": [{"id": c["id"], "name": c["name"], "start": c.get("start_time", c.get("start")),
+                       "notes": c.get("notes")} for c in t.get("clips", [])],
+        })
+    return {"name": data.get("name"), "tempo": data.get("tempo"), "meter": data.get("meter"),
+            "markers": data.get("markers"), "sample_rate": data.get("sample_rate"), "tracks": tracks}
+
+
+def notes(session: str | Path, track: str, cli: str | None = None) -> list[dict]:
+    """Every note of a track's MIDI clips (ticks, 480 per quarter note)."""
+    summary = inspect(session, cli)
+    t = next((t for t in summary["tracks"] if t["name"] == track), None)
+    if t is None:
+        raise ValueError(f"no track named {track!r}; tracks: {[x['name'] for x in summary['tracks']]}")
+    cmds = [f"midi.notes={json.dumps({'clip': c['id']})}" for c in t["clips"] if c.get("notes") is not None]
+    if not cmds:
+        return []
+    args = ["run", "--in", str(session)]
+    for c in cmds:
+        args += ["--cmd", c]
+    proc = _run(find_cli(cli), args)
+    out = []
+    for clip, line in zip([c for c in t["clips"] if c.get("notes") is not None],
+                          [ln for ln in proc.stdout.splitlines() if ln.startswith("midi.notes:")]):
+        out.append({"clip": clip["id"], "result": json.loads(line.split(":", 1)[1])})
+    return out
+
+
+def backup(session: str | Path) -> Path:
+    session = Path(session)
+    folder = session.parent / ".suno2daw-backups"
+    folder.mkdir(exist_ok=True)
+    dest = folder / f"{session.stem}-{time.strftime('%Y%m%d-%H%M%S')}-{time.monotonic_ns() % 10**6:06d}.scraft"
+    shutil.copy2(session, dest)
+    return dest
+
+
+def edit(session: str | Path, commands: list[str], cli: str | None = None, *,
+         bounce: str | Path | None = None) -> dict:
+    """Run ``id={json}`` commands on the session and save it in place (after a backup). All or nothing:
+    if any command fails, the session file is left untouched."""
+    session = Path(session)
+    saved = backup(session)
+    args = ["run", "--in", str(session), "--in-place", "--save", str(session)]
+    for c in commands:
+        args += ["--cmd", c]
+    if bounce:
+        Path(bounce).parent.mkdir(parents=True, exist_ok=True)
+        args += ["--bounce", str(bounce)]
+    try:
+        proc = _run(find_cli(cli), args)
+    except RuntimeError:
+        saved.unlink(missing_ok=True)  # nothing changed, so this backup is not an undo step
+        raise
+    results = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    return {"session": str(session), "backup": str(saved), "results": results}
+
+
+def undo(session: str | Path) -> Path:
+    """Restore the newest backup (and remove it, so repeated undo walks further back)."""
+    session = Path(session)
+    folder = session.parent / ".suno2daw-backups"
+    backups = sorted(folder.glob(f"{session.stem}-*.scraft")) if folder.is_dir() else []
+    if not backups:
+        raise RuntimeError("nothing to undo: no backups beside this session")
+    newest = backups[-1]
+    shutil.copy2(newest, session)
+    newest.unlink()
+    return newest

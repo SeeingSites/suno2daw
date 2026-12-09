@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -e ".[dev]"
-      - run: pytest -q tests/test_units.py
+      - run: pytest -q tests/test_units.py tests/test_bleed_pipeline.py
 
   benchmark:
     runs-on: ubuntu-latest

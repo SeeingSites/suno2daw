@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>suno2daw @VERSION@</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <license file="license.html" mime-type="text/html"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="12.0"/></allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="core"/>
+        <line choice="soundcraft"/>
+    </choices-outline>
+    <choice id="core" title="suno2daw" description="The converter: Python 3.11, Demucs, Basic Pitch and the separation model, in /opt/suno2daw." enabled="false">
+        <pkg-ref id="com.seeingsites.suno2daw"/>
+    </choice>
+    <choice id="soundcraft" title="SoundCraft" description="The DAW the sessions open in (official signed release), in /Applications. Untick to keep a copy you already have.">
+        <pkg-ref id="com.seeingsites.suno2daw.soundcraft"/>
+    </choice>
+    <pkg-ref id="com.seeingsites.suno2daw">suno2daw-core.pkg</pkg-ref>
+    <pkg-ref id="com.seeingsites.suno2daw.soundcraft">soundcraft-app.pkg</pkg-ref>
+</installer-gui-script>

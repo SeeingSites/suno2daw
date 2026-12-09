@@ -1,0 +1,116 @@
+name: macOS installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "packaging/macos/**"
+      - "scripts/install-macos.sh"
+      - "bench/**"
+      - "docs/**"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pkg:
+    name: Build, install and test the .pkg
+    runs-on: macos-14   # Apple silicon
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Build the package
+        run: packaging/macos/build-pkg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: suno2daw-macos-arm64-pkg
+          path: dist/*.pkg
+          compression-level: 0
+
+      - name: Remove the build copy, install the package like a user would
+        run: |
+          sudo rm -rf /opt/suno2daw
+          rm -rf /Applications/SoundCraft.app
+          sudo installer -pkg dist/*.pkg -target /
+          ls -la /usr/local/bin/suno2daw /usr/local/bin/soundcraft-cli
+          pkgutil --pkgs | grep seeingsites
+
+      - name: suno2daw doctor
+        run: suno2daw doctor
+
+      - name: Benchmark from stems with the installed tools
+        run: |
+          SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
+            --soundcraft /usr/local/bin/soundcraft-cli --work "$RUNNER_TEMP/stems" | tee "$RUNNER_TEMP/stems.txt"
+
+      - name: Benchmark from one mixed file (Demucs with the bundled weights)
+        run: |
+          TORCH_HOME=/opt/suno2daw/models SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
+            --soundcraft /usr/local/bin/soundcraft-cli --work "$RUNNER_TEMP/mix" --from-mix | tee "$RUNNER_TEMP/mix.txt"
+
+      - name: suno2daw run on an AAC (.m4a) file, then edit and undo the session
+        run: |
+          afconvert -f m4af -d aac "$RUNNER_TEMP/mix/mix.wav" "$RUNNER_TEMP/song.m4a"
+          suno2daw run "$RUNNER_TEMP/song.m4a" -o "$RUNNER_TEMP/song"
+          test -f "$RUNNER_TEMP/song/song.scraft"
+          test -f "$RUNNER_TEMP/song/renders/preview.wav"
+          suno2daw inspect "$RUNNER_TEMP/song/song.scraft" > /dev/null
+          suno2daw edit "$RUNNER_TEMP/song/song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' \
+            --bounce "$RUNNER_TEMP/song/renders/edit.wav"
+          suno2daw compare "$RUNNER_TEMP/song/renders/edit.wav" "$RUNNER_TEMP/song/song.wav"
+          suno2daw undo "$RUNNER_TEMP/song/song.scraft"
+
+      - name: Uninstall
+        run: |
+          sudo /opt/suno2daw/uninstall.sh
+          test ! -e /opt/suno2daw && test ! -e /usr/local/bin/suno2daw
+
+      - name: Publish the release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          {
+            echo "## Install on a Mac (Apple silicon)"
+            echo
+            echo "Download **$(basename dist/*.pkg)** below and open it. If macOS says it can't check the package for"
+            echo "malicious software, right-click it and choose **Open** (it isn't signed with an Apple Developer ID yet)."
+            echo "Then open Terminal and run \`suno2daw doctor\`. Walkthrough: docs/WALKTHROUGH.md."
+            echo
+            echo "Intel Mac, or no admin rights: \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install-macos.sh | bash\`"
+            echo
+            echo "### Benchmark on the CI Mac with the installed package"
+            echo '```'
+            tail -8 "$RUNNER_TEMP/stems.txt"
+            echo
+            tail -9 "$RUNNER_TEMP/mix.txt"
+            echo '```'
+          } > notes.md
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && gh release upload "$GITHUB_REF_NAME" dist/*.pkg --clobber \
+            || gh release create "$GITHUB_REF_NAME" dist/*.pkg --title "suno2daw $GITHUB_REF_NAME" --notes-file notes.md
+
+  script:
+    name: Script installer (no admin)
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from this checkout
+        run: SUNO2DAW_SOURCE="$GITHUB_WORKSPACE" bash scripts/install-macos.sh
+      - name: Doctor and a benchmark run with the installed copy
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          suno2daw doctor
+          CLI=/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli
+          [ -x "$CLI" ] || CLI="$HOME/Applications/SoundCraft.app/Contents/MacOS/soundcraft-cli"
+          SUNO2DAW_USE_INSTALLED=1 "$HOME/.suno2daw/venv/bin/python" bench/synthetic.py --soundcraft "$CLI" \
+            --work "$RUNNER_TEMP/b"

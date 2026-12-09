@@ -21,7 +21,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+if not __import__("os").environ.get("SUNO2DAW_USE_INSTALLED"):  # benchmark an installed copy instead
+    sys.path.insert(0, str(ROOT / "src"))
 
 from suno2daw.notes import DRUM_CHANNEL, PPQ, BeatNote, write_midi  # noqa: E402
 

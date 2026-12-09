@@ -56,6 +56,30 @@ def _sum_stems(stems: dict[str, Path], dest: Path) -> Path:
     return dest
 
 
+def prepare_input(src: Path, dest: Path, sr: int = 44100) -> Path:
+    """Decode any audio file librosa can read (WAV, AIFF, FLAC, MP3, OGG, and M4A/AAC/Opus through
+    ffmpeg or Core Audio) into a 44.1 kHz stereo WAV. Every later step, and SoundCraft, reads that one file."""
+    import librosa
+    if not src.is_file():
+        raise FileNotFoundError(f"no such audio file: {src}")
+    import warnings
+    try:
+        with warnings.catch_warnings():  # librosa warns when it falls back to audioread for M4A/AAC
+            warnings.simplefilter("ignore")
+            y, _ = librosa.load(str(src), sr=sr, mono=False)
+    except Exception as e:  # noqa: BLE001 - decoder errors come in many types
+        raise ValueError(f"can't decode {src.name}: {e}. Convert it to WAV first, or install ffmpeg "
+                         f"(brew install ffmpeg) for formats like M4A/AAC/Opus") from e
+    if y.ndim == 1:
+        y = np.stack([y, y])
+    y = y[:2]
+    if y.shape[-1] < sr:
+        raise ValueError(f"{src.name} is shorter than one second")
+    peak = float(np.max(np.abs(y))) or 1.0
+    sf.write(str(dest), (y / max(1.0, peak)).T, sr, subtype="PCM_24")
+    return dest
+
+
 def run(opt: Options) -> dict:
     out = opt.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -69,15 +93,19 @@ def run(opt: Options) -> dict:
         if not opt.mix:
             raise ValueError("give a song file, or --stems with a folder of stems")
         from .separate import separate
-        log(f"separating {opt.mix.name} with Demucs ({opt.demucs_model}); this takes a few minutes on CPU")
-        stem_dir = separate(opt.mix, out / "separated", model=opt.demucs_model)
+        song = prepare_input(Path(opt.mix), out / "song.wav")
+        opt.mix = song
+        log(f"separating {song.name} with Demucs ({opt.demucs_model}); this takes a few minutes on CPU")
+        stem_dir = separate(song, out / "separated", model=opt.demucs_model)
     stems = find_stems(stem_dir)
     if opt.parts:
         stems = {k: v for k, v in stems.items() if k.split(":")[0] in opt.parts}
     if not stems:
         raise ValueError(f"no stems recognised in {stem_dir} (names should say drums, bass, vocals, ...)")
     log("stems: " + ", ".join(f"{k}={v.name}" for k, v in stems.items()))
-    mix = opt.mix.resolve() if opt.mix else _sum_stems(stems, out / "stems_sum.wav")
+    if opt.mix and opt.stems:
+        opt.mix = prepare_input(Path(opt.mix), out / "song.wav")
+    mix = opt.mix.resolve() if opt.mix else _sum_stems(stems, out / "song.wav")
 
     # 2. Analysis.
     drums = next((p for k, p in stems.items() if k.startswith("drums")), None)
@@ -146,9 +174,39 @@ def run(opt: Options) -> dict:
     elif not cli:
         log("soundcraft-cli not found: wrote session.steps; build it later with "
             "`soundcraft-cli script session.steps --save song.scraft`")
+    report["daw_export"] = str(write_daw_export(out, a, parts, mix))
     write_project_files(out, a, parts, cli)
     (out / "report.json").write_text(json.dumps(report, indent=2))
     return report
+
+
+def write_daw_export(out: Path, a: an.Analysis, parts: list[Part], mix: Path) -> Path:
+    """``daw-export/``: everything lined up to start at bar 1, for any other DAW (Ableton, Logic, FL, ...).
+
+    The MIDI files already start at bar 1 (an empty lead-in bar, then the song). The audio (the original
+    song and each stem) gets the same lead-in as silence, so dropping every file at 1.1.1 lines it all up.
+    """
+    dest = out / "daw-export"
+    (dest / "midi").mkdir(parents=True, exist_ok=True)
+    (dest / "audio").mkdir(parents=True, exist_ok=True)
+    pad = audio_offset_seconds(a)
+
+    def padded(src: Path, name: str) -> None:
+        x, sr = sf.read(str(src), always_2d=True)
+        silence = np.zeros((int(round(pad * sr)), x.shape[1]), dtype=x.dtype)
+        sf.write(str(dest / "audio" / f"{name}.wav"), np.concatenate([silence, x]), sr, subtype="PCM_24")
+
+    padded(mix, "Original Song")
+    for p in parts:
+        if p.stem is not None:
+            padded(p.stem, f"Stem - {p.track_name}")
+        if p.midi is not None:
+            shutil.copy(p.midi, dest / "midi" / p.midi.name)
+    (dest / "README.txt").write_text(
+        f"Set your DAW to {a.bpm:.2f} BPM, {a.beats_per_bar}/4, then drop every file in midi/ and audio/ at bar 1\n"
+        f"(1.1.1). Bar 1 is an empty lead-in; the song's first downbeat is bar 2. Everything lines up.\n"
+        f"Key: {a.key}. MIDI drums use General MIDI notes (36 kick, 38 snare, 42/46 hats).\n")
+    return dest
 
 
 def write_project_files(out: Path, a: an.Analysis, parts: list[Part], cli: str | None) -> None:
@@ -157,10 +215,12 @@ def write_project_files(out: Path, a: an.Analysis, parts: list[Part], cli: str |
     tracks = "\n".join(
         f"| {p.track_name} | {p.role.instrument if p.midi else 'audio'} | {p.notes if p.midi else '-'} | "
         f"{p.stem.name if p.stem else '-'} |" for p in parts)
-    tpl = Template(resources.files("suno2daw").joinpath("templates/CLAUDE.md").read_text())
-    (out / "CLAUDE.md").write_text(tpl.substitute(
-        bpm=f"{a.bpm:.2f}", key=a.key, key_conf=f"{a.key_confidence:.2f}", beats_per_bar=a.beats_per_bar,
-        offset=f"{audio_offset_seconds(a):.3f}", duration=f"{a.duration:.1f}", tracks=tracks))
+    values = dict(bpm=f"{a.bpm:.2f}", key=a.key, key_conf=f"{a.key_confidence:.2f}",
+                  beats_per_bar=a.beats_per_bar, offset=f"{audio_offset_seconds(a):.3f}",
+                  duration=f"{a.duration:.1f}", tracks=tracks)
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        tpl = Template(resources.files("suno2daw").joinpath(f"templates/{name}").read_text())
+        (out / name).write_text(tpl.substitute(values))
     server = {"command": cli or "soundcraft-cli",
               "args": ["mcp", "--automation-read-root", str(out), "--automation-write-root", str(out)],
               "env": {"SOUNDCRAFT_NO_PREFS": "1"}}

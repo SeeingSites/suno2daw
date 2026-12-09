@@ -44,6 +44,26 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("reference", type=Path)
     c.add_argument("--json", action="store_true")
 
+    i = sub.add_parser("inspect", help="session summary: tracks, clip ids, instruments, inserts (JSON)")
+    i.add_argument("session", type=Path)
+    i.add_argument("--full", action="store_true", help="SoundCraft's complete session JSON")
+
+    n = sub.add_parser("notes", help="every note of one track's MIDI clips (JSON, 480 ticks per beat)")
+    n.add_argument("session", type=Path)
+    n.add_argument("track")
+
+    ed = sub.add_parser("edit", help="run SoundCraft commands on a session and save it (backed up first)")
+    ed.add_argument("session", type=Path)
+    ed.add_argument("commands", nargs="+", metavar="'id={json}'",
+                    help="e.g. 'mix.volume={\"tracks\":[\"Bass\"],\"db\":-4}'")
+    ed.add_argument("--bounce", type=Path, help="render the result to this file")
+
+    u = sub.add_parser("undo", help="restore the session as it was before the last edit")
+    u.add_argument("session", type=Path)
+
+    sub.add_parser("commands", help="every SoundCraft command id with its parameters")
+    sub.add_parser("doctor", help="check the installation")
+
     args = ap.parse_args(argv)
     try:
         if args.cmd == "run":
@@ -78,10 +98,63 @@ def main(argv: list[str] | None = None) -> int:
                       ", ".join(f"{k} {v:+.1f}" for k, v in res["band_diff_db"].items()))
                 for n in res["notes"]:
                     print(f"- {n}")
+        elif args.cmd == "inspect":
+            from .session import inspect
+            print(json.dumps(inspect(args.session, full=args.full), indent=2))
+        elif args.cmd == "notes":
+            from .session import notes
+            print(json.dumps(notes(args.session, args.track), indent=2))
+        elif args.cmd == "edit":
+            from .session import edit
+            print(json.dumps(edit(args.session, args.commands, bounce=args.bounce), indent=2))
+        elif args.cmd == "undo":
+            from .session import undo
+            print(f"restored {args.session} from {undo(args.session).name}")
+        elif args.cmd == "commands":
+            import subprocess
+            from .session import find_cli
+            subprocess.run([find_cli(), "commands"], check=True)
+        elif args.cmd == "doctor":
+            return doctor()
     except (RuntimeError, ValueError, FileNotFoundError) as err:
         print(f"suno2daw: {err}", file=sys.stderr)
         return 1
     return 0
+
+
+def doctor() -> int:
+    """Report what is installed, so a person or an agent can see what is missing."""
+    import importlib.util
+    import platform
+    import subprocess
+    ok = True
+
+    def line(good: bool, what: str, fix: str = "") -> None:
+        nonlocal ok
+        ok &= good
+        print(f"[{'ok' if good else 'MISSING'}] {what}" + ("" if good or not fix else f"  ->  {fix}"))
+
+    print(f"suno2daw {__version__}, Python {platform.python_version()} on {platform.system()} {platform.machine()}")
+    line(sys.version_info[:2] in ((3, 10), (3, 11)), "Python 3.10 or 3.11", "Basic Pitch needs 3.10/3.11")
+    line(importlib.util.find_spec("basic_pitch") is not None, "Basic Pitch (pitched transcription)",
+         "pip install 'suno2daw[transcribe]'")
+    line(importlib.util.find_spec("demucs") is not None, "Demucs (stem separation)",
+         "pip install 'suno2daw[separate]', or always pass --stems")
+    from .session import find_cli
+    try:
+        cli = find_cli()
+        ver = subprocess.run([cli, "--version"], capture_output=True, text=True).stdout.strip()
+        line(True, f"SoundCraft CLI: {cli} ({ver})")
+    except RuntimeError as e:
+        line(False, "SoundCraft CLI", str(e))
+    import os
+    th = os.environ.get("TORCH_HOME")
+    if th:
+        weights = list(Path(th).glob("hub/checkpoints/*.th"))
+        line(bool(weights), f"Demucs weights cached in {th} ({len(weights)} files)",
+             "they download on first use (needs dl.fbaipublicfiles.com)")
+    print("ready" if ok else "not ready: fix the MISSING lines above")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

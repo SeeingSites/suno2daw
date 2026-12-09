@@ -1,74 +1,86 @@
 # suno2daw
 
-Turn an AI-generated song into something you can produce: stems, clean MIDI, and an editable
-[SoundCraft](https://github.com/storytold/soundcraft) session that Claude (or you) can arrange, re-sound
-and mix through SoundCraft's MCP server.
+Turn any song (an audio file) into stems, clean MIDI, and an editable session that you, or an AI agent
+like Claude or Grok, can produce. Built with AI-generated songs from Suno and similar tools in mind, but
+any WAV, MP3, FLAC, OGG, M4A/AAC, AIFF or Opus file works.
 
 ```
-song.mp3 ─► stems ─► tempo / downbeat / key ─► MIDI per part ─► bleed removal ─► cleanup ─► SoundCraft session ─► Claude producer loop
-            Demucs   librosa beat grid        Basic Pitch +     across stems,     grid,      instruments, buses,     MCP: edit, mix, bounce,
-            + gate   + downbeat + key          drum detector     silent stems out  overtones  reference tracks        `suno2daw compare`
+song.mp3 ─► WAV ─► stems ─► tempo / downbeat / key ─► MIDI per part ─► bleed removal ─► cleanup ─► session ─► produce
+                   Demucs   librosa beat grid        Basic Pitch +     across stems,     grid,      SoundCraft   you, Claude, Grok,
+                   + gate   + downbeat + key          drum detector     silent stems out  overtones  + DAW export or your own DAW
 ```
 
-Built for songs from Suno and other generators, but it works on any fixed-tempo song. Not affiliated with
-Suno or ArtCraft.
-
-## What you get
-
-`suno2daw run song.mp3 -o my-song/` writes a folder that is also a ready-to-open Claude Code project:
-
-| File | What it is |
-|---|---|
-| `song.scraft` | SoundCraft session: one instrument track per part, playing the cleaned MIDI through built-in synths; a plate-reverb bus; every original stem plus the original mix on muted `Ref` tracks, lined up with the MIDI; the real vocal on an audible `Vocals` track |
-| `midi/*.mid`, `midi/raw/*.mid` | Cleaned MIDI per part (on the session's grid), and the same before cleanup |
-| `analysis.json` | Tempo, first downbeat, key and confidence |
-| `session.steps` | The SoundCraft commands that built the session, one per line. Edit and rebuild with `soundcraft-cli script session.steps --save song.scraft` |
-| `renders/preview.wav` | A first render of the rebuilt song |
-| `CLAUDE.md`, `producer-checklist.md` | A producer brief for Claude: the song's facts, the workflow, and a verified SoundCraft command cheat sheet |
-| `.mcp.json` | SoundCraft's MCP server, confined to this folder (it can't read or write anywhere else) |
-
-Then:
-
-```sh
-cd my-song && claude
-> Fix the bass transcription against Ref Bass, give the keys a warmer patch, and get the mix within 1 LU of the original.
-```
-
-Claude can't listen, so it uses `suno2daw compare renders/x.wav <original>`. That reports loudness
-(ITU BS.1770, matching SoundCraft's own meter), tonal balance in six bands and stereo width against the
-original, with plain-language notes like "air band +4.7 dB vs reference (too much)".
+**New here? Read the [walkthrough](docs/WALKTHROUGH.md).** **An AI agent? Read [AGENTS.md](AGENTS.md).**
+Not affiliated with Suno or ArtCraft.
 
 ## Install
 
-Python 3.10 or 3.11 (Basic Pitch's dependencies don't support 3.12+ yet).
+**Mac (Apple silicon):** download the `.pkg` from the [latest release](https://github.com/SeeingSites/suno2daw/releases/latest)
+and open it. If macOS blocks it, right-click it and choose **Open**: it isn't signed with an Apple
+Developer ID yet. It installs suno2daw with everything it needs, including the separation model, so it
+works offline. It also installs [SoundCraft](https://github.com/storytold/soundcraft), the open-source
+DAW the sessions open in, from its official signed release.
+
+**Mac (Intel), or without admin rights:**
 
 ```sh
-pip install "suno2daw[all] @ git+https://github.com/SeeingSites/suno2daw"   # with Basic Pitch and Demucs
-# or: pip install "suno2daw[transcribe]" ... and bring your own stems (skip Demucs/PyTorch)
+curl -fsSL https://raw.githubusercontent.com/SeeingSites/suno2daw/main/scripts/install-macos.sh | bash
 ```
 
-SoundCraft (Rust 1.95+; on Linux also `libasound2-dev`):
+**Linux, or from source** (Python 3.10 or 3.11; Basic Pitch doesn't support 3.12+ yet):
 
 ```sh
-./scripts/install-soundcraft.sh        # clones storytold/soundcraft and builds soundcraft-cli into ~/.cargo/bin
+pip install "suno2daw[all] @ git+https://github.com/SeeingSites/suno2daw"
+./scripts/install-soundcraft.sh      # builds soundcraft-cli (needs Rust; on Linux also libasound2-dev)
 ```
 
-Without `soundcraft-cli` on your PATH, `suno2daw` still writes the MIDI and `session.steps`. Build the
-session later with `soundcraft-cli script session.steps --save song.scraft`.
+Then run `suno2daw doctor`. It checks everything and says what's missing.
+
+## What you get
+
+`suno2daw run song.mp3 -o my-song/` writes:
+
+| File | What it is |
+|---|---|
+| `song.scraft` | SoundCraft session: one instrument track per part, playing the cleaned MIDI; a plate-reverb bus; every original stem plus the original song on muted `Ref` tracks, lined up with the MIDI; the real vocal on an audible `Vocals` track |
+| `daw-export/` | MIDI per part plus the original song and stems, all aligned to **start at bar 1**, with the tempo in `README.txt`. Drop them into Ableton, Logic, FL Studio, Bitwig or Reaper at 1.1.1 and they line up |
+| `renders/preview.wav` | The rebuilt song |
+| `midi/`, `midi/raw/` | Cleaned MIDI per part, and the same before cleanup |
+| `AGENTS.md`, `CLAUDE.md`, `.mcp.json` | A ready-made project for AI agents: the song's facts, rules, verified commands and a production pass. Shell commands for any agent, and MCP for Claude Code |
+| `song.wav`, `separated/`, `analysis.json`, `report.json`, `session.steps` | The converted original, the stems, tempo/key/downbeat, the run report, and the commands that built the session |
+
+Produce it with an agent:
+
+```sh
+cd my-song && claude     # MCP is set up by .mcp.json
+cd my-song && grok       # or codex, gemini...: "Read AGENTS.md and follow its production pass"
+```
+
+Agents can't listen, so `suno2daw compare render.wav song.wav` measures a render against the original:
+loudness (ITU BS.1770, matching SoundCraft's own meter), tonal balance in six bands, and stereo width.
+It prints plain-language notes like "air band +4.7 dB vs reference (too much)".
 
 ## Usage
 
 ```sh
-suno2daw run song.mp3 -o out/                    # separate, transcribe, build, render
-suno2daw run --stems suno-stems/ -o out/         # use stems you already have (generator stem export)
-suno2daw run song.wav -o out/ --bpm 87           # override tempo when detection picks half or double time
+suno2daw run song.mp3 -o out/                    # convert, separate, transcribe, build, render
+suno2daw run --stems song-stems/ -o out/         # use stems you already have (a generator's stem export)
+suno2daw run song.mp3 --stems song-stems/ -o out/   # stems, plus the full song as the reference
+suno2daw run song.wav -o out/ --bpm 87           # override the tempo (when detection picks half or double time)
 suno2daw run song.wav -o out/ --snap-key         # move out-of-key notes to the nearest scale tone
 suno2daw run song.wav -o out/ --parts drums,bass # only some parts
-suno2daw run song.wav -o out/ --quantize 0.7     # 70 % quantize, keeps some feel
-suno2daw run song.wav -o out/ --stem-gate -40    # keep quieter stems (default skips < -30 dB vs the mix)
-suno2daw analyze song.wav                        # tempo, downbeat, key
-suno2daw ears render.wav                         # loudness, balance, width as JSON
-suno2daw compare render.wav original.wav         # what to change to match the original
+suno2daw run song.wav -o out/ --quantize 0.7     # 70 % quantize: keeps some feel
+suno2daw run song.wav -o out/ --stem-gate -40    # keep quieter stems (by default, stems < -30 dB vs the mix are skipped)
+
+suno2daw inspect song.scraft                     # session summary: tracks, clip ids, instruments (JSON)
+suno2daw notes song.scraft Bass                  # one track's notes
+suno2daw edit song.scraft 'mix.volume={"tracks":["Keys"],"db":-8}' --bounce renders/v2.wav   # backed up first
+suno2daw undo song.scraft                        # revert the last edit
+suno2daw compare renders/v2.wav song.wav         # what to change to match the original
+suno2daw ears render.wav                         # loudness, balance and width as JSON
+suno2daw analyze song.wav                        # tempo, downbeat and key only
+suno2daw commands                                # every SoundCraft command and its parameters
+suno2daw doctor                                  # check the installation
 ```
 
 Stems are recognised by filename: `drums`, `bass`, `vocals`/`vox`, `piano`/`keys`, `guitar`,
@@ -130,7 +142,8 @@ Known weak spots:
   note's, so no rule removes them yet.
 - hi-hats that land exactly on a snare are dropped.
 - bass notes re-struck while the previous one is still ringing are sometimes merged.
-- tempo changes aren't supported: the grid is one fixed tempo, which suits most generated songs.
+- tempo changes aren't supported: the grid is one fixed tempo. That suits generated songs and most
+  electronic and pop music, but a live band that speeds up and slows down will drift against it..
 
 Separation of the 41 s benchmark took 16 s on a 4-core cloud CPU (htdemucs_6s, one shift), so about
 0.4x the song's length plus model start-up. A GPU is much faster. The first run downloads about 80 MB of model weights from `dl.fbaipublicfiles.com`.
@@ -146,12 +159,12 @@ SUNO2DAW_FROM_MIX=1 SOUNDCRAFT_CLI=$(which soundcraft-cli) pytest tests/test_ben
 
 ## Notes
 
-- **Rights:** check that your generator's terms give you rights to its output before releasing
-  anything made from it.
+- **Rights:** use songs you have the rights to. For generated songs, that depends on the generator's
+  terms and your plan.
 - **SoundCraft** is pre-alpha. The headless parts used here (MIDI import, instruments, inserts, sends,
   bounce, MCP) work well. Its own audio-to-MIDI is monophonic, which is why this tool exists.
 - SoundCraft is a Pro Tools-style linear DAW: you arrange on a timeline, and there is no clip-launching
-  session view.
+  session view. For that workflow, use `daw-export/` in Ableton or any other DAW.
 
 ## License
 

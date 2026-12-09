@@ -100,3 +100,26 @@ def test_pipeline_gates_silent_stems_and_writes_project(tmp_path, monkeypatch):
     assert "120.00 BPM" in (out / "CLAUDE.md").read_text()
     steps = (out / "session.steps").read_text()
     assert "Vocals" not in steps and '"name":"Ref Bass"' in steps
+
+
+@pytest.mark.parametrize("fmt,ext", [("WAV", "wav"), ("FLAC", "flac"), ("OGG", "ogg"), ("AIFF", "aiff"),
+                                     ("MP3", "mp3")])
+def test_prepare_input_any_format_to_stereo_44k(tmp_path, fmt, ext):
+    if fmt not in sf.available_formats():
+        pytest.skip(f"libsndfile here can't write {fmt}")
+    y = tones([(0, 2.5, 69, 0.5)], 3.0)  # mono, 22.05 kHz
+    src = tmp_path / f"song.{ext}"
+    sf.write(str(src), y, SR, format=fmt)
+    out = pipeline.prepare_input(src, tmp_path / "song_norm.wav")
+    info = sf.info(str(out))
+    assert (info.samplerate, info.channels) == (44100, 2)
+    assert info.duration == pytest.approx(3.0, abs=0.1)
+
+
+def test_prepare_input_rejects_missing_and_garbage(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        pipeline.prepare_input(tmp_path / "nope.mp3", tmp_path / "o.wav")
+    bad = tmp_path / "bad.mp3"
+    bad.write_bytes(b"not audio at all" * 100)
+    with pytest.raises(ValueError):
+        pipeline.prepare_input(bad, tmp_path / "o.wav")

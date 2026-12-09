@@ -111,9 +111,11 @@ class SessionPlan:
 
 
 def find_soundcraft_cli(explicit: str | None = None) -> str | None:
-    if explicit:
-        return explicit
-    return shutil.which("soundcraft-cli")
+    from .session import find_cli
+    try:
+        return find_cli(explicit)
+    except RuntimeError:
+        return None
 
 
 def run_script(cli: str, script: Path, save: Path, bounce: Path | None = None,

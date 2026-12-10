@@ -12,7 +12,10 @@ by hand or with an AI assistant. Everything runs on your computer; the models ar
 | **Ubuntu / Debian** (x86_64 or ARM64) | `suno2daw-@VERSION@-linux-x86_64.deb` / `-linux-aarch64.deb` | `sudo apt install ./suno2daw-@VERSION@-linux-*.deb` |
 | **Any Linux** (glibc 2.35+) | `suno2daw-@VERSION@-linux-x86_64.tar.gz` / `-linux-aarch64.tar.gz` | Unpack, run `./install.sh` (no root needed). |
 
-Each one includes SoundCraft (the DAW the sessions open in) and its command-line tool. The installers aren't
+Each one includes [WaveCraft](https://github.com/SeeingSites/WaveCraft) (SoundCraft with multi-sampled
+instruments: the DAW the sessions open in) and its command-line tool, plus a starter set of sampled instruments
+(drum kit, electric bass, grand piano, electric guitar, strings, flute). `suno2daw instruments get --defaults`
+downloads their full versions; `suno2daw instruments list` shows the rest of the library. The installers aren't
 code-signed yet, which is why macOS and Windows ask once.
 
 Then open a **new** terminal and run:

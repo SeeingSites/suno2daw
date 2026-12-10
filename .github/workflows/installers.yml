@@ -78,6 +78,7 @@ jobs:
           HF_HUB_OFFLINE=1 suno2daw run "$RUNNER_TEMP/song.m4a" -o "$RUNNER_TEMP/song"
           test -f "$RUNNER_TEMP/song/song.scraft"
           test -f "$RUNNER_TEMP/song/renders/preview.wav"
+          grep -q mix.sampler_load_sfz "$RUNNER_TEMP/song/session.steps"  # the parts play sampled instruments
           suno2daw inspect "$RUNNER_TEMP/song/song.scraft" > /dev/null
           suno2daw edit "$RUNNER_TEMP/song/song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' \
             --bounce "$RUNNER_TEMP/song/renders/edit.wav"
@@ -154,6 +155,7 @@ jobs:
           "$FFMPEG" -v error -i "$RUNNER_TEMP/stems/project/song.wav" -c:a aac "$RUNNER_TEMP/song.m4a"
           HF_HUB_OFFLINE=1 suno2daw run "$RUNNER_TEMP/song.m4a" -o "$RUNNER_TEMP/song"
           test -f "$RUNNER_TEMP/song/song.scraft"
+          grep -q mix.sampler_load_sfz "$RUNNER_TEMP/song/session.steps"  # the parts play sampled instruments
           suno2daw edit "$RUNNER_TEMP/song/song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' \
             --bounce "$RUNNER_TEMP/song/renders/edit.wav"
           suno2daw compare "$RUNNER_TEMP/song/renders/edit.wav" "$RUNNER_TEMP/song/song.wav"
@@ -226,6 +228,7 @@ jobs:
           $ffmpeg = & $py -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
           & $ffmpeg -v error -i "$env:RUNNER_TEMP\stems\project\song.wav" -c:a aac "$env:RUNNER_TEMP\song.m4a"
           & $py -m suno2daw.cli run "$env:RUNNER_TEMP\song.m4a" -o "$env:RUNNER_TEMP\song"
+          if (-not (Select-String -Quiet -Path "$env:RUNNER_TEMP\song\session.steps" -Pattern 'mix.sampler_load_sfz')) { throw "the parts do not play sampled instruments" }
           & $py -m suno2daw.cli edit "$env:RUNNER_TEMP\song\song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' --bounce "$env:RUNNER_TEMP\song\renders\edit.wav"
           & $py -m suno2daw.cli compare "$env:RUNNER_TEMP\song\renders\edit.wav" "$env:RUNNER_TEMP\song\song.wav"
           & $py -m suno2daw.cli undo "$env:RUNNER_TEMP\song\song.scraft"

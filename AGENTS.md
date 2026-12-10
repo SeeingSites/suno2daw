@@ -84,6 +84,11 @@ After A2, the MIDI is in `<output folder>/daw-export/midi/` (aligned to bar 1, a
 - Transcription is imperfect, especially for dense parts. Every MIDI track has a muted `Ref` track
   holding its original audio. Use it to judge, and fix the MIDI rather than trusting it.
 - `suno2daw commands` lists every SoundCraft command with its parameters.
+- Sampled instruments come from the library:
+  - `suno2daw instruments list` shows what is installed, with paths;
+  - `suno2daw instruments get ID` downloads one;
+  - `suno2daw edit song.scraft 'mix.sampler_load_sfz={"track":"Bass","path":"<path>"}'` swaps one in.
+  Each needs a `soundcraft-cli` that lists `mix.sampler_load_sfz` (WaveCraft).
 
 ## Developing this repository
 

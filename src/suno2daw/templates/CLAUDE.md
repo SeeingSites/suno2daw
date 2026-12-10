@@ -53,6 +53,10 @@ mix and clean-up moves you can just make and report.
 - Sound: `mix.instrument {track, plugin, params}` with built-ins `subtractive_synth`, `drum_synth`
   (General MIDI drums: 36 kick, 38 snare, 42/46 hats), `sampler` (load any audio with `mix.sampler_load
   {track, path, params:{root_note}}`), or `clap:...`/`vst3:...`/`au:...` plugins.
+  Sampled instruments (WaveCraft): `mix.sampler_load_sfz {track, path}` loads a multi-sampled instrument.
+  `suno2daw instruments list` shows the library (drum kits, basses, pianos, electric pianos, guitars,
+  strings, brass, woodwinds) with each instrument's `path`; `suno2daw instruments get ID` downloads one.
+  The table above says which instrument each track uses.
   `mix.instrument_param {track, param, value}`. Synth params: `osc2_semitones`, `osc2_detune`, `osc_mix`,
   `cutoff`, `resonance`, `filter_env_amount`, `amp_attack/decay/sustain/release`, `filter_*`, `glide`,
   `velocity`, `level`.

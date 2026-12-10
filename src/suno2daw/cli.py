@@ -1,4 +1,4 @@
-"""Command line: ``suno2daw run|analyze|ears|compare``."""
+"""Command line: ``suno2daw run|analyze|ears|compare|instruments``."""
 
 from __future__ import annotations
 
@@ -30,6 +30,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--stem-gate", type=float, default=-30.0, metavar="DB",
                    help="skip stems quieter than this relative to the mix (default -30)")
     r.add_argument("--keep-bleed", action="store_true", help="don't remove notes that bleed between stems")
+    r.add_argument("--no-level-match", action="store_true",
+                   help="keep each part's default volume instead of matching its stem's loudness")
+    r.add_argument("--instruments", choices=("auto", "library", "synth"), default="auto",
+                   help="sampled instruments from the library (auto: when the DAW can load them) or synths")
+    r.add_argument("--instrument", action="append", default=[], metavar="PART=ID",
+                   help="instrument for a part, e.g. bass=swagbass (see `suno2daw instruments list`)")
 
     a = sub.add_parser("analyze", help="tempo, downbeat and key of a song")
     a.add_argument("song", type=Path)
@@ -65,6 +71,24 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("session", type=Path)
     b.add_argument("-o", "--out", type=Path, help="output file (default: next to the session, .scraftz)")
 
+    ins = sub.add_parser("instruments", help="the sampled-instrument library: list, get, add, remove")
+    isub = ins.add_subparsers(dest="icmd", required=True)
+    il = isub.add_parser("list", help="every instrument in the catalog and what is installed")
+    il.add_argument("--json", action="store_true")
+    ig = isub.add_parser("get", help="download and render instruments into the library")
+    ig.add_argument("ids", nargs="*", help="instrument ids (see list)")
+    ig.add_argument("--defaults", action="store_true", help="the full version of each part's default")
+    ig.add_argument("--part", help="every instrument that suits a part (drums, bass, piano, guitar, other, vocals)")
+    ig.add_argument("--all", action="store_true", help="the whole catalog (several GB of downloads)")
+    ia = isub.add_parser("add", help="render an SFZ instrument you already have into the library")
+    ia.add_argument("sfz", type=Path)
+    ia.add_argument("--id", help="name to use with --instrument (default: from the file name)")
+    ir = isub.add_parser("remove", help="delete an instrument from the library")
+    ir.add_argument("ids", nargs="+")
+    isub.add_parser("path", help="where the library is")
+    ist = isub.add_parser("starter", help="render the starter set into a folder (used by the installers)")
+    ist.add_argument("dest", type=Path)
+
     sub.add_parser("commands", help="every SoundCraft command id with its parameters")
     sub.add_parser("doctor", help="check the installation")
 
@@ -79,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
                 keep_vocal_audio=not args.no_vocal_audio, soundcraft_cli=args.soundcraft,
                 render=not args.no_render, demucs_model=args.model,
                 stem_gate_db=args.stem_gate, remove_bleed=not args.keep_bleed,
+                instruments=args.instruments, instrument_for=_pairs(args.instrument),
+                match_levels=not args.no_level_match,
                 log=lambda m: print(m, file=sys.stderr),
             )
             report = run(opt)
@@ -117,15 +143,75 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "bundle":
             from .session import bundle
             print(json.dumps(bundle(args.session, args.out), indent=2))
+        elif args.cmd == "instruments":
+            return instruments_cmd(args)
         elif args.cmd == "commands":
             import subprocess
             from .session import find_cli
             subprocess.run([find_cli(), "commands"], check=True)
         elif args.cmd == "doctor":
             return doctor()
-    except (RuntimeError, ValueError, FileNotFoundError) as err:
+    except (RuntimeError, ValueError, FileNotFoundError, KeyError) as err:
         print(f"suno2daw: {err}", file=sys.stderr)
         return 1
+    return 0
+
+
+def _pairs(items: list[str]) -> dict[str, str]:
+    out = {}
+    for it in items:
+        part, sep, id_ = it.partition("=")
+        if not sep or not part or not id_:
+            raise SystemExit(f"suno2daw: --instrument wants PART=ID, got {it!r}")
+        out[part.strip()] = id_.strip()
+    return out
+
+
+def instruments_cmd(args) -> int:
+    from . import instruments as lib
+    log = lambda m: print(m, file=sys.stderr)  # noqa: E731
+    if args.icmd == "list":
+        rows = lib.describe()
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
+        for r in rows:
+            mark = {"full": "[full]   ", "starter": "[starter]", "added": "[added]  "}.get(r["installed"], "         ")
+            default = f"  default for {', '.join(r['default_for'])}" if r["default_for"] else ""
+            print(f"{mark} {r['id']:<24} {r['name']:<34} {r['license']:<14} {','.join(r['parts'])}{default}")
+            if r["path"]:
+                print(f"           {r['path']}")
+        print(f"\nlibrary: {lib.library_dir()}  (get more with `suno2daw instruments get ID`)", file=sys.stderr)
+    elif args.icmd == "get":
+        ids = list(args.ids)
+        if args.defaults:
+            ids += list(lib.DEFAULTS.values())
+        if args.part:
+            ids += [e.id for e in lib.CATALOG if args.part in e.roles]
+        if args.all:
+            ids += [e.id for e in lib.CATALOG]
+        ids = list(dict.fromkeys(ids))
+        if not ids:
+            raise ValueError("name instruments to get, or --defaults, --part PART or --all")
+        failed = []
+        for id_ in ids:
+            try:
+                lib.get(id_, log=log)
+            except (RuntimeError, KeyError, OSError) as e:
+                failed.append(id_)
+                log(f"  failed: {e}")
+        if failed:
+            raise RuntimeError("could not get " + ", ".join(failed))
+    elif args.icmd == "add":
+        info = lib.add(args.sfz, args.id, log=log)
+        print(json.dumps(info, indent=2))
+    elif args.icmd == "remove":
+        for id_ in args.ids:
+            print(("removed " if lib.remove(id_) else "not in the library: ") + id_)
+    elif args.icmd == "path":
+        print(lib.library_dir())
+    elif args.icmd == "starter":
+        lib.build_starter(args.dest, log=log)
     return 0
 
 
@@ -154,6 +240,13 @@ def doctor() -> int:
         line(True, f"SoundCraft CLI: {cli} ({ver})")
     except RuntimeError as e:
         line(False, "SoundCraft CLI", str(e))
+    from . import instruments as lib
+    have = lib.installed()
+    defaults = [i for i in lib.DEFAULTS.values() if i in have]
+    full = len(defaults) == len(lib.DEFAULTS)
+    print(f"[{'ok' if full else 'note'}] sampled instruments: {len(defaults)} of {len(lib.DEFAULTS)} part defaults "
+          f"installed, {len(have)} in all" + ("" if full else
+          "  ->  suno2daw instruments get --defaults (until then those parts use synths)"))
     import os
     models = os.environ.get("SUNO2DAW_MODELS")
     if models:

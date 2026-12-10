@@ -43,6 +43,9 @@ TORCH_HOME="$PREFIX/models" HF_HOME="$PREFIX/models/hf" \
 find "$PREFIX/models" -type f -size +10M | grep -q . \
   || { echo "Demucs weights did not land in $PREFIX/models"; find "$PREFIX/models" | head; exit 1; }
 
+echo "== starter instruments into $PREFIX/instruments"
+"$PREFIX/venv/bin/python" -m suno2daw instruments starter "$PREFIX/instruments"
+
 mkdir -p "$PREFIX/bin"
 cat > "$PREFIX/bin/suno2daw" <<'SH'
 #!/bin/sh
@@ -50,6 +53,7 @@ cat > "$PREFIX/bin/suno2daw" <<'SH'
 export SUNO2DAW_MODELS=/opt/suno2daw/models
 export TORCH_HOME="${TORCH_HOME:-/opt/suno2daw/models}"
 export HF_HOME="${HF_HOME:-/opt/suno2daw/models/hf}"
+export SUNO2DAW_STARTER="${SUNO2DAW_STARTER:-/opt/suno2daw/instruments}"
 export SOUNDCRAFT_CLI="${SOUNDCRAFT_CLI:-/opt/suno2daw/bin/soundcraft-cli}"
 exec /opt/suno2daw/venv/bin/suno2daw "$@"
 SH

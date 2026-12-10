@@ -46,11 +46,18 @@ if [ -z "${SKIP_MODELS:-}" ]; then
     "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
 fi
 
+if [ -z "${SKIP_INSTRUMENTS:-}" ]; then
+  say "Downloading the starter instruments (~30 MB)"
+  "$HOME_DIR/venv/bin/python" -m suno2daw instruments starter "$HOME_DIR/instruments" \
+    || say "Could not get the instruments now; later: suno2daw instruments get --defaults"
+fi
+
 cat > "$BIN_DIR/suno2daw" <<SH
 #!/bin/sh
 export SUNO2DAW_MODELS="$HOME_DIR/models"
 export TORCH_HOME="\${TORCH_HOME:-$HOME_DIR/models}"
 export HF_HOME="\${HF_HOME:-$HOME_DIR/models/hf}"
+export SUNO2DAW_STARTER="\${SUNO2DAW_STARTER:-$HOME_DIR/instruments}"
 export SOUNDCRAFT_CLI="\${SOUNDCRAFT_CLI:-$HOME_DIR/bin/soundcraft-cli}"
 exec "$HOME_DIR/venv/bin/suno2daw" "\$@"
 SH

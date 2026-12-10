@@ -40,6 +40,9 @@ class Part:
     stem: Path | None  # the separated audio stem
     track_name: str = ""
     notes: int = 0
+    sfz: Path | None = None  # a sampled instrument (flat SFZ) to play the MIDI, instead of the synth
+    instrument_name: str = ""  # what plays it, for the report and the brief
+    volume_db: float | None = None  # set by level matching; None: the role's default
 
     def __post_init__(self) -> None:
         if not self.track_name:
@@ -75,12 +78,15 @@ class SessionPlan:
                 continue
             r, name = p.role, p.track_name
             add("file.import_midi", path=str(p.midi.resolve()))
-            add("mix.instrument", track=name, plugin=r.instrument, params=r.instrument_params)
+            if p.sfz is not None:
+                add("mix.sampler_load_sfz", track=name, path=str(p.sfz.resolve()))
+            else:
+                add("mix.instrument", track=name, plugin=r.instrument, params=r.instrument_params)
             for plugin, params in r.inserts:
                 add("mix.insert", track=name, plugin=plugin, params=params)
             if r.reverb_send_db is not None:
                 add("mix.send", track=name, bus=REVERB_BUS, level_db=r.reverb_send_db)
-            add("mix.volume", tracks=[name], db=r.volume_db)
+            add("mix.volume", tracks=[name], db=r.volume_db if p.volume_db is None else p.volume_db)
             add("track.color", tracks=[name], color=r.color)
 
         offset = {"seconds": round(audio_offset_seconds(a), 6)}
@@ -108,6 +114,45 @@ class SessionPlan:
         lines = [f"{cmd} {json.dumps(params, separators=(',', ':'))}" for cmd, params in self.build_steps()]
         path.write_text("\n".join(lines) + "\n")
         return path
+
+
+def match_levels(cli: str, session: Path, parts: list[Part], log=print) -> dict[str, float]:
+    """Set each MIDI track's volume so it is as loud as the stem it was transcribed from.
+
+    Each track is bounced alone (the session file is not changed) and compared with its stem's
+    integrated loudness; the role's ``match_offset_db`` keeps a part under its stem (the vocal melody
+    doubles the vocal, which stays audible). Returns the change per track, in dB.
+    """
+    import os
+    import tempfile
+
+    from .ears import analyse
+
+    env = {**os.environ, "SOUNDCRAFT_NO_PREFS": "1"}
+    changes: dict[str, float] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for p in parts:
+            if not p.midi or p.stem is None:
+                continue
+            out = Path(tmp) / "solo.wav"
+            proc = subprocess.run([cli, "run", "--in", str(session), "--cmd",
+                                   "mix.solo=" + json.dumps({"tracks": [p.track_name], "value": True}),
+                                   "--bounce", str(out)], capture_output=True, text=True, env=env)
+            track = next((json.loads(ln)["lufs"] for ln in proc.stdout.splitlines()
+                          if ln.startswith("{") and '"lufs"' in ln), None)
+            if proc.returncode != 0 or track is None or track < -70:
+                log(f"  {p.track_name}: could not measure its level; volume left as it is")
+                continue
+            stem = analyse(p.stem).lufs
+            if stem < -70:
+                continue
+            delta = max(-24.0, min(18.0, stem + p.role.match_offset_db - track))
+            base = p.role.volume_db if p.volume_db is None else p.volume_db
+            p.volume_db = round(max(-40.0, min(12.0, base + delta)) * 2) / 2
+            changes[p.track_name] = round(p.volume_db - base, 1)
+    if changes:
+        log("  levels matched to the stems: " + ", ".join(f"{k} {v:+.1f} dB" for k, v in changes.items()))
+    return changes
 
 
 def find_soundcraft_cli(explicit: str | None = None) -> str | None:

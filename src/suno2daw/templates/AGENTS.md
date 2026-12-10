@@ -69,6 +69,9 @@ suno2daw edit song.scraft 'edit.duplicate={"tracks":["Keys"],"start":"bars_beats
 suno2daw edit song.scraft 'mix.instrument={"track":"Keys","plugin":"subtractive_synth","params":{"cutoff":2500,"amp_attack":5}}'
 suno2daw edit song.scraft 'mix.instrument_param={"track":"Bass","param":"cutoff","value":400}'
 suno2daw edit song.scraft 'mix.sampler_load={"track":"Keys","path":"'"$$PWD"'/samples/piano-C4.wav","params":{"root_note":60}}'
+suno2daw instruments list                     # sampled instruments: [starter]/[full] = installed, with paths
+suno2daw instruments get wurlitzer            # download one (then use its path below)
+suno2daw edit song.scraft 'mix.sampler_load_sfz={"track":"Keys","path":"/path/from/instruments/list/instrument.sfz"}'
 
 # Mix (stereo tracks have two pan knobs: index 0 = left, 1 = right)
 suno2daw edit song.scraft 'mix.volume={"tracks":["Keys"],"db":-8}'

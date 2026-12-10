@@ -1,0 +1,157 @@
+"""The SFZ reader and the instrument renderer, on small instruments written here."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from suno2daw import instruments as lib
+from suno2daw import sfz
+
+SR = 22050
+
+
+def tone(path: Path, freq: float, seconds: float = 1.0, amp: float = 0.5, stereo: bool = False) -> None:
+    t = np.arange(int(SR * seconds)) / SR
+    x = (amp * np.sin(2 * np.pi * freq * t)).astype("float32")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(path), np.stack([x, x], 1) if stereo else x, SR)
+
+
+def regions(sfz_text: str) -> list[dict]:
+    return [dict(re.findall(r"(\w+)=(\S+)", line)) for line in sfz_text.splitlines() if line.startswith("<region>")]
+
+
+def read_text(root: Path):
+    return lambda p: (root / p).read_text()
+
+
+def test_defaults_pick_the_sound_that_plays(tmp_path):
+    (tmp_path / "inc").mkdir()
+    (tmp_path / "inc" / "keys.txt").write_text("#define $KICK 36\n#define $LVL 20\n")
+    (tmp_path / "kit.sfz").write_text("""
+// a kit with two microphones, round robins, a pedal-controlled hat and a release trigger
+#include "inc/keys.txt"
+<control> default_path=s\\ set_cc4=0 set_hdcc$LVL=0.5 label_cc4=Pedal
+<global> loop_mode=one_shot amplitude_oncc$LVL=200
+<group> key=$KICK
+<region> sample=kick_close.wav lorand=0 hirand=0.5
+<region> sample=kick_close_rr2.wav lorand=0.5
+<region> sample=kick_room.wav seq_position=1 volume=-6 pan=-100
+<region> sample=kick_room_rr2.wav seq_position=2
+<group> key=c3 hicc4=63   /* closed hat: pedal down at the default */
+<region> sample=hat_closed.wav
+<group> key=48 locc4=64
+<region> sample=hat_open.wav
+<region> sample=tail.wav trigger=release key=36
+<region> sample=*sine key=70
+""")
+    inst = sfz.read("kit.sfz", read_text(tmp_path))
+    by_sample = {z.sample: z for z in inst.zones}
+    assert set(by_sample) == {"s/kick_close.wav", "s/kick_room.wav", "s/hat_closed.wav"}
+    kick, room, hat = by_sample["s/kick_close.wav"], by_sample["s/kick_room.wav"], by_sample["s/hat_closed.wav"]
+    assert (kick.lokey, kick.hikey, kick.center) == (36, 36, 36)
+    assert hat.center == 48  # c3 = 48
+    assert abs(kick.gain - 1.0) < 1e-6  # amplitude_oncc: half of 200 %
+    assert abs(room.gain - 10 ** (-6 / 20)) < 1e-6 and room.pan == -1.0
+    assert kick.loop_mode == "one_shot"
+    assert inst.skipped == {"round robin": 2, "controller range": 1, "release or legato trigger": 1, "generator": 1}
+
+
+def test_keyswitch_default_and_note_offsets(tmp_path):
+    (tmp_path / "ks.sfz").write_text("""
+<control> octave_offset=1 note_offset=-2
+<global> sw_lokey=24 sw_hikey=25 sw_default=25
+<region> sample=a.wav sw_last=24 lokey=60 hikey=72 pitch_keycenter=66
+<region> sample=b.wav sw_last=25 lokey=60 hikey=72 pitch_keycenter=66 tune=-20 transpose=1
+""")
+    inst = sfz.read("ks.sfz", read_text(tmp_path))
+    assert [z.sample for z in inst.zones] == ["b.wav"]
+    z = inst.zones[0]
+    assert (z.lokey, z.hikey, z.center, z.tune) == (70, 82, 76, 80.0)
+
+
+def test_render_mixes_microphones_thins_and_writes_a_flat_instrument(tmp_path):
+    src = tmp_path / "src"
+    for i, note in enumerate((48, 52, 55, 60, 64)):
+        for layer, amp in ((1, 0.1), (2, 0.3), (3, 0.6)):
+            tone(src / f"n{note}_v{layer}.wav", 220 * 2 ** ((note - 57) / 12), amp=amp, seconds=2.0)
+    tone(src / "kick_a.wav", 60, 0.3, amp=0.4)
+    tone(src / "kick_b.wav", 60, 0.3, amp=0.4, stereo=True)
+    lines = ["<global> ampeg_release=0.4"]
+    for note in (48, 52, 55, 60, 64):
+        for layer, (lo, hi) in enumerate(((1, 40), (41, 90), (91, 127)), 1):
+            lines.append(f"<region> sample=n{note}_v{layer}.wav lokey={note - 1} hikey={note + 1} "
+                         f"pitch_keycenter={note} lovel={lo} hivel={hi}")
+    (src / "keys.sfz").write_text("\n".join(lines) + "\n")
+    (src / "kit.sfz").write_text("<group> key=36 loop_mode=one_shot\n<region> sample=kick_a.wav pan=-100\n"
+                                 "<region> sample=kick_b.wav\n")
+
+    full = lib.render(lib.LocalSource(src), "keys.sfz", tmp_path / "full", name="Keys", log=lambda m: None)
+    assert full["zones"] == 15
+    flat = regions((tmp_path / "full" / "instrument.sfz").read_text())
+    assert min(int(r["lokey"]) for r in flat) == 0 and max(int(r["hikey"]) for r in flat) == 127  # stretched
+    assert "ampeg_release=0.4" in (tmp_path / "full" / "instrument.sfz").read_text()
+    # The loudest layer was the loudest recording, and every file is FLAC at the source rate.
+    peaks = {}
+    for r in flat:
+        x, rate = sf.read(str(tmp_path / "full" / r["sample"]))
+        assert rate == SR
+        peaks.setdefault(r["pitch_keycenter"], []).append((int(r["hivel"]), float(np.abs(x).max())))
+    for layers in peaks.values():
+        assert [p for _, p in sorted(layers)] == sorted(p for _, p in layers)
+
+    thin = lib.render(lib.LocalSource(src), "keys.sfz", tmp_path / "thin", name="Keys",
+                      thin=lib.Thin(layers=2, seconds=0.5, spacing=5), log=lambda m: None)
+    flat = regions((tmp_path / "thin" / "instrument.sfz").read_text())
+    centers = sorted({int(r["pitch_keycenter"]) for r in flat})
+    assert centers == [48, 55, 60]  # 52 and 64 are within 5 semitones of a kept note
+    assert sorted({(r["lovel"], r["hivel"]) for r in flat}) == [("1", "40"), ("41", "127")]
+    keys = sorted((int(r["lokey"]), int(r["hikey"])) for r in flat if r["lovel"] == "1")
+    assert keys[0][0] == 0 and keys[-1][1] == 127 and all(a[1] + 1 == b[0] for a, b in zip(keys, keys[1:]))
+    x, _ = sf.read(str(tmp_path / "thin" / flat[0]["sample"]))
+    assert len(x) <= int(0.5 * SR)
+    assert thin["bytes"] < full["bytes"]
+
+    kit = lib.render(lib.LocalSource(src), "kit.sfz", tmp_path / "kit", name="Kit", stretch=False, log=lambda m: None)
+    flat = regions((tmp_path / "kit" / "instrument.sfz").read_text())
+    assert kit["zones"] == 1 and len(flat) == 1
+    assert flat[0]["lokey"] == flat[0]["hikey"] == "36" and flat[0]["loop_mode"] == "one_shot"
+    x, _ = sf.read(str(tmp_path / "kit" / flat[0]["sample"]))
+    # Two microphones in one recording: the hard-left one adds only to the left channel.
+    assert x.shape[1] == 2 and np.abs(x[:, 0]).max() > np.abs(x[:, 1]).max() * 1.5
+
+
+def test_library_lookup_prefers_the_full_render(tmp_path, monkeypatch):
+    def fake(root: Path, id_: str, starter: bool) -> None:
+        (root / id_).mkdir(parents=True)
+        (root / id_ / "instrument.sfz").write_text("<region> sample=x.flac\n")
+        (root / id_ / "instrument.json").write_text(json.dumps({"name": id_, "sfz": "instrument.sfz",
+                                                                "starter": starter}))
+    monkeypatch.setenv("SUNO2DAW_LIBRARY", str(tmp_path / "lib"))
+    monkeypatch.setenv("SUNO2DAW_STARTER", str(tmp_path / "starter"))
+    fake(tmp_path / "starter", "growlybass", True)
+    fake(tmp_path / "starter", "muldjord-kit", True)
+    assert lib.choose("bass").starter and lib.choose("drums").id == "muldjord-kit"
+    assert lib.choose("piano") is None
+    fake(tmp_path / "lib", "growlybass", False)
+    got = lib.choose("bass")
+    assert not got.starter and got.path == tmp_path / "lib" / "growlybass" / "instrument.sfz"
+    assert lib.choose("bass", "muldjord-kit").id == "muldjord-kit"
+    rows = {r["id"]: r for r in lib.describe()}
+    assert rows["growlybass"]["installed"] == "full" and rows["muldjord-kit"]["installed"] == "starter"
+    assert rows["swagbass"]["installed"] is None
+
+
+def test_catalog_is_consistent():
+    ids = [e.id for e in lib.CATALOG]
+    assert len(ids) == len(set(ids))
+    for part, id_ in lib.DEFAULTS.items():
+        e = lib.BY_ID[id_]
+        assert part in e.roles and e.starter, id_
+    for e in lib.CATALOG:
+        assert re.fullmatch(r"[0-9a-f]{40}", e.commit) and e.sfz.endswith(".sfz") and e.license

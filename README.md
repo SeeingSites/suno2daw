@@ -70,6 +70,43 @@ Agents can't listen, so `suno2daw compare render.wav song.wav` measures a render
 loudness (ITU BS.1770, matching SoundCraft's own meter), tonal balance in six bands, and stereo width.
 It prints plain-language notes like "air band +4.7 dB vs reference (too much)".
 
+## Instruments
+
+Each part is played by a **sampled instrument** from a library of free recordings (public domain,
+CC0 and CC-BY). Without the library, parts are played by synths:
+
+| Part | Starter instrument | License |
+|---|---|---|
+| Drums | Muldjord Kit (rock kit) | CC-BY-4.0 |
+| Bass | Growlybass (electric bass) | CC0 |
+| Keys | Splendid Grand Piano | public domain |
+| Guitar | Green electric guitar | CC0 |
+| Synths/other | Violin section | CC0 |
+| Vocal melody | Ixox Flute | CC-BY-4.0 |
+
+- **Starter set.** The installers include a slimmed-down copy of each instrument above (about 30 MB),
+  with fewer velocity layers and shorter notes.
+- **Full versions and more instruments.** `suno2daw instruments get` downloads them:
+  - the full versions: `get --defaults`;
+  - one instrument: `get wurlitzer`;
+  - every instrument for one part: `get --part bass`.
+- **What's available.** The catalog also has a second drum kit, more basses, electric pianos (Wurlitzer,
+  CP80, Pianet), a guitar, saxophones, and a chamber orchestra (strings, brass, woodwinds, mallets,
+  timpani). `suno2daw instruments list` shows it.
+- **Choosing instruments for a run.** Pick one per part with `--instrument bass=swagbass`. Use
+  `--instruments synth` to use the synths instead.
+- **Your own SFZ instruments.** `suno2daw instruments add my-library/piano.sfz` adds one to the library.
+
+Each instrument is rendered with its controls at their defaults. Microphones are mixed down, and
+round robins and keyswitches are reduced to the default sound. The result is a flat SFZ that any
+sampler plays. After the session is built, each part's volume is set to match the loudness of the
+stem it came from.
+
+Sampled instruments need [WaveCraft](https://github.com/SeeingSites/WaveCraft), which adds
+`mix.sampler_load_sfz` to SoundCraft. With plain SoundCraft, `--instruments auto` (the default)
+uses the synths. If you use a CC-BY instrument in music you share, credit it. `CREDITS.md` in the
+library folder (`suno2daw instruments path`) lists the credits.
+
 ## Try SoundCraft in a browser
 
 SoundCraft has a browser version. This repository publishes it on GitHub Pages:

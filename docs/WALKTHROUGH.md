@@ -149,6 +149,11 @@ Stem files are recognised by name: drums, bass, vocals/vox, piano/keys, guitar, 
    - **`Ref` tracks** (muted) hold the original stems and the original mix, lined up with the MIDI.
      Unmute a `Ref` and mute its MIDI track to compare what the transcription got right.
    - **Vocals** plays the real vocal audio. It is usually the part worth keeping.
+   - **Instruments.** With WaveCraft, each part plays a sampled instrument: a drum kit, an electric
+     bass, a grand piano, a guitar, strings, and a flute for the vocal melody.
+     - Run `suno2daw instruments list` to see the others.
+     - To change one, run the conversion again with `--instrument bass=swagbass`.
+     - For the full versions of the instruments (bigger downloads), run `suno2daw instruments get --defaults`.
    - Space plays and stops. Select a MIDI clip to see and edit its notes in the MIDI Editor under the
      tracks. Cmd-= switches between the Edit and Mix windows.
 

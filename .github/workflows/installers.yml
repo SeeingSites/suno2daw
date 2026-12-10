@@ -11,7 +11,7 @@ name: Installers
 
 on:
   push:
-    branches: [main]
+    branches: [main, "dev/**"]  # dev/** builds and tests every installer without publishing
     tags: ["v*"]
     paths:
       - "src/**"
@@ -57,7 +57,9 @@ jobs:
           pkgutil --pkgs | grep seeingsites
 
       - name: suno2daw doctor
-        run: suno2daw doctor
+        run: |
+          suno2daw doctor
+          test "$(suno2daw instruments list | grep -c '^\[starter\]')" -eq 6
 
       - name: Benchmark from stems with the installed tools
         run: |
@@ -106,6 +108,7 @@ jobs:
       - name: Doctor and a benchmark run with the installed copy
         run: |
           ~/.local/bin/suno2daw doctor
+          test "$(~/.local/bin/suno2daw instruments list | grep -c '^\[starter\]')" -eq 6
           SUNO2DAW_USE_INSTALLED=1 ~/.suno2daw/venv/bin/python bench/synthetic.py \
             --soundcraft ~/.suno2daw/bin/soundcraft-cli --work "$RUNNER_TEMP/stems"
 
@@ -135,6 +138,7 @@ jobs:
           sudo apt-get install -y ./dist/*.deb
           which suno2daw
           suno2daw doctor
+          test "$(suno2daw instruments list | grep -c '^\[starter\]')" -eq 6
 
       - name: Benchmark from stems with the installed tools
         run: |
@@ -159,6 +163,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tar" && tar -C "$RUNNER_TEMP/tar" -xzf dist/*.tar.gz
           "$RUNNER_TEMP"/tar/suno2daw-*/install.sh
           ~/.local/bin/suno2daw doctor
+          test "$(~/.local/bin/suno2daw instruments list | grep -c '^\[starter\]')" -eq 6
           ~/.local/bin/soundcraft-cli --version
           ~/.local/share/suno2daw/uninstall.sh
           test ! -e ~/.local/bin/suno2daw
@@ -208,6 +213,8 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\suno2daw"
           if (-not ((Get-ItemProperty HKCU:\Environment).Path -like "*$app\bin*")) { throw "bin is not on the user PATH" }
           & "$app\bin\suno2daw.cmd" doctor
+          $starter = (& "$app\bin\suno2daw.cmd" instruments list | Select-String -Pattern '^\[starter\]').Count
+          if ($starter -ne 6) { throw "expected 6 starter instruments, found $starter" }
           $py = "$app\python\python.exe"
           $env:SUNO2DAW_MODELS = "$app\models"; $env:TORCH_HOME = "$app\models"; $env:HF_HOME = "$app\models\hf"
           $env:HF_HUB_OFFLINE = '1'; $env:SOUNDCRAFT_CLI = "$app\soundcraft\soundcraft-cli.exe"; $env:PYTHONUTF8 = '1'

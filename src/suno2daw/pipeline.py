@@ -14,7 +14,8 @@ import soundfile as sf
 
 from . import analyze as an
 from .bleed import PitchEnergy, drop_weak, remove_bleed, stem_level_db
-from .build import Part, SessionPlan, audio_offset_seconds, find_soundcraft_cli, lead_in_beats, run_script
+from .build import (Part, SessionPlan, audio_offset_seconds, find_soundcraft_cli, lead_in_beats, match_levels,
+                    run_script)
 from .clean import clean_part, retime
 from .notes import DRUM_CHANNEL, write_midi
 from .roles import find_stems, role_of
@@ -36,6 +37,10 @@ class Options:
     demucs_model: str = "htdemucs_6s"
     stem_gate_db: float = -30.0  # skip stems this far below the mix
     remove_bleed: bool = True
+    match_levels: bool = True  # set each part's volume from its stem's loudness (needs the CLI)
+    # Sampled instruments: "auto" (when the CLI can load them), "library" (always) or "synth" (never).
+    instruments: str = "auto"
+    instrument_for: dict[str, str] = field(default_factory=dict)  # part -> catalog id ("bass": "swagbass")
     log: callable = print
     extra: dict = field(default_factory=dict)
 
@@ -180,7 +185,9 @@ def run(opt: Options) -> dict:
         part.notes = len(cleaned)
         log(f"  {part.track_name}: {len(notes)} raw notes -> {len(cleaned)} after cleanup")
 
-    # 5. Session.
+    # 5. Instruments, then the session.
+    cli = find_soundcraft_cli(opt.soundcraft_cli)
+    assign_instruments(parts, opt, cli)
     plan = SessionPlan(a, parts, mix=mix, keep_vocal_audio=opt.keep_vocal_audio)
     script = plan.write_script(out / "session.steps")
     report = {
@@ -188,13 +195,18 @@ def run(opt: Options) -> dict:
         "audio_offset_seconds": round(audio_offset_seconds(a), 4),
         "skipped_stems": {k: round(levels[k], 1) for k in sorted(gated)},
         "parts": [{"part": p.key, "track": p.track_name, "stem": str(p.stem), "notes": p.notes,
-                   "midi": str(p.midi) if p.midi else None} for p in parts],
+                   "midi": str(p.midi) if p.midi else None,
+                   "instrument": (p.instrument_name or p.role.instrument) if p.midi else None} for p in parts],
         "script": str(script),
     }
-    cli = find_soundcraft_cli(opt.soundcraft_cli)
     if cli and opt.render:
         log("building the SoundCraft session and rendering a preview")
+        if opt.match_levels:
+            run_script(cli, script, out / "song.scraft")
+            if match_levels(cli, out / "song.scraft", parts, log):
+                script = plan.write_script(out / "session.steps")
         bounce = run_script(cli, script, out / "song.scraft", out / "renders" / "preview.wav")
+        report["levels_db"] = {p.track_name: p.volume_db for p in parts if p.volume_db is not None}
         report["session"] = str(out / "song.scraft")
         report["preview"] = bounce
     elif not cli:
@@ -235,11 +247,53 @@ def write_daw_export(out: Path, a: an.Analysis, parts: list[Part], mix: Path) ->
     return dest
 
 
+def cli_has(cli: str | None, command: str) -> bool:
+    """Whether this soundcraft-cli knows ``command`` (WaveCraft adds mix.sampler_load_sfz)."""
+    if not cli:
+        return False
+    import subprocess
+    try:
+        out = subprocess.run([cli, "commands"], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return command in out
+
+
+def assign_instruments(parts: list[Part], opt: Options, cli: str | None) -> None:
+    """Give each transcribed part a sampled instrument from the library, where one is installed."""
+    from . import instruments as lib
+    unknown = [p for p in opt.instrument_for if p not in lib.DEFAULTS]
+    if unknown:
+        raise ValueError(f"--instrument: no part {unknown[0]!r} (parts: {', '.join(lib.DEFAULTS)})")
+    for part, id_ in opt.instrument_for.items():
+        if id_ not in lib.BY_ID and lib.find(id_) is None:
+            raise ValueError(f"--instrument {part}={id_}: no such instrument (see `suno2daw instruments list`)")
+    if opt.instruments == "synth":
+        return
+    if opt.instruments == "auto" and cli and not cli_has(cli, "mix.sampler_load_sfz"):
+        opt.log("  this soundcraft-cli cannot load sampled instruments (WaveCraft can): using synths")
+        return
+    for p in parts:
+        if not p.midi:
+            continue
+        part = p.key.split(":")[0]
+        want = opt.instrument_for.get(part)
+        got = lib.choose(part, want)
+        if got is None:
+            if want or opt.instruments == "library":
+                opt.log(f"  {p.track_name}: {want or lib.DEFAULTS.get(part)} is not installed "
+                        f"(`suno2daw instruments get {want or lib.DEFAULTS.get(part)}`): using the synth")
+            continue
+        p.sfz = got.path
+        p.instrument_name = got.meta.get("name", got.id) + (" (starter)" if got.starter else "")
+        opt.log(f"  {p.track_name}: {p.instrument_name}")
+
+
 def write_project_files(out: Path, a: an.Analysis, parts: list[Part], cli: str | None) -> None:
     """CLAUDE.md (the producer brief) and .mcp.json (SoundCraft's MCP server, confined to this folder)."""
     (out / "renders").mkdir(exist_ok=True)
     tracks = "\n".join(
-        f"| {p.track_name} | {p.role.instrument if p.midi else 'audio'} | {p.notes if p.midi else '-'} | "
+        f"| {p.track_name} | {(p.instrument_name or p.role.instrument) if p.midi else 'audio'} | {p.notes if p.midi else '-'} | "
         f"{p.stem.name if p.stem else '-'} |" for p in parts)
     values = dict(bpm=f"{a.bpm:.2f}", key=a.key, key_conf=f"{a.key_confidence:.2f}",
                   beats_per_bar=a.beats_per_bar, offset=f"{audio_offset_seconds(a):.3f}",
@@ -247,8 +301,14 @@ def write_project_files(out: Path, a: an.Analysis, parts: list[Part], cli: str |
     for name in ("CLAUDE.md", "AGENTS.md"):
         tpl = Template(resources.files("suno2daw").joinpath(f"templates/{name}").read_text())
         (out / name).write_text(tpl.substitute(values))
+    # The agent may read the project and the instrument library (to swap instruments), write only the project.
+    from . import instruments as lib
+    reads = [str(out)] + [str(d) for d in [lib.library_dir(), *lib.starter_dirs()] if d.is_dir()]
+    args = ["mcp"]
+    for r in dict.fromkeys(reads):
+        args += ["--automation-read-root", r]
     server = {"command": cli or "soundcraft-cli",
-              "args": ["mcp", "--automation-read-root", str(out), "--automation-write-root", str(out)],
+              "args": [*args, "--automation-write-root", str(out)],
               "env": {"SOUNDCRAFT_NO_PREFS": "1"}}
     (out / ".mcp.json").write_text(json.dumps({"mcpServers": {"soundcraft": server}}, indent=2) + "\n")
     shutil.copy(resources.files("suno2daw").joinpath("templates/producer-checklist.md"),

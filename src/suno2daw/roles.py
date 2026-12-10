@@ -23,6 +23,7 @@ class Role:
     inserts: tuple[tuple[str, dict], ...] = ()
     reverb_send_db: float | None = None
     volume_db: float = 0.0
+    match_offset_db: float = 0.0  # level matching: sit this far from the stem's loudness
     color: int = 0
 
 
@@ -55,7 +56,7 @@ ROLES: dict[str, Role] = {
     "vocals": Role(
         "Vocal Melody", "lead", pitch_range=(45, 84), monophonic=True, grid=0.25, min_beats=0.25,
         instrument_params={"amp_attack": 20.0, "cutoff": 3500.0, "glide": 40.0},
-        reverb_send_db=-10.0, volume_db=-8.0, color=6,
+        reverb_send_db=-10.0, volume_db=-8.0, color=6, match_offset_db=-8.0,
     ),
 }
 

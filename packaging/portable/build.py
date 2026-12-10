@@ -13,6 +13,7 @@ Output in dist/:
 The folder holds everything, so the tool works offline once installed:
     python/       standalone CPython 3.11 with suno2daw, Basic Pitch, Demucs, PyTorch (CPU), ffmpeg
     models/       the Demucs htdemucs_6s weights
+    instruments/  the starter set of sampled instruments (suno2daw instruments starter)
     soundcraft/   SoundCraft's official release for this platform: the app and soundcraft-cli
     bin/          suno2daw, soundcraft, soundcraft-cli launchers (put this folder on PATH)
 
@@ -91,6 +92,9 @@ def main() -> None:
     if not any(f.is_file() and f.stat().st_size > 10_000_000 for f in models.rglob("*")):
         sys.exit(f"Demucs weights did not land in {models}")
 
+    print("== starter instruments (sampled, thinned)", flush=True)
+    run(py, "-m", "suno2daw", "instruments", "starter", str(stage / "instruments"), env=env)
+
     print("== SoundCraft (official release)", flush=True)
     tag = os.environ.get("SOUNDCRAFT_TAG") or run(
         "gh", "release", "view", "-R", "storytold/soundcraft", "--json", "tagName", "-q", ".tagName",
@@ -129,6 +133,7 @@ def main() -> None:
             'if not defined SUNO2DAW_MODELS set "SUNO2DAW_MODELS=%HERE%\\models"\r\n'
             'if not defined TORCH_HOME set "TORCH_HOME=%HERE%\\models"\r\n'
             'if not defined HF_HOME set "HF_HOME=%HERE%\\models\\hf"\r\n'
+            'if not defined SUNO2DAW_STARTER set "SUNO2DAW_STARTER=%HERE%\\instruments"\r\n'
             'if not defined SOUNDCRAFT_CLI set "SOUNDCRAFT_CLI=%HERE%\\soundcraft\\soundcraft-cli.exe"\r\n'
             'set "PYTHONUTF8=1"\r\n'
             '"%HERE%\\python\\python.exe" -m suno2daw.cli %*\r\n'
@@ -145,6 +150,7 @@ def main() -> None:
             'export SUNO2DAW_MODELS="$HERE/models"\n'
             'export TORCH_HOME="${TORCH_HOME:-$HERE/models}"\n'
             'export HF_HOME="${HF_HOME:-$HERE/models/hf}"\n'
+            'export SUNO2DAW_STARTER="${SUNO2DAW_STARTER:-$HERE/instruments}"\n'
             'export SOUNDCRAFT_CLI="${SOUNDCRAFT_CLI:-$HERE/soundcraft/bin/soundcraft-cli}"\n'
             'exec "$HERE/python/bin/python3" -m suno2daw.cli "$@"\n')
         launcher.chmod(0o755)

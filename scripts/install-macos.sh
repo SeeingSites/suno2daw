@@ -37,7 +37,8 @@ case "$SOURCE" in
   git+*|http*) SPEC="suno2daw[all] @ $SOURCE" ;;
   *) SPEC="$SOURCE[all]" ;;
 esac
-uv pip install --python "$HOME_DIR/venv/bin/python" "$SPEC"
+CMAKE_POLICY_VERSION_MINIMUM=3.5 uv pip install --python "$HOME_DIR/venv/bin/python" \
+  --only-binary llvmlite --only-binary numba "$SPEC"
 
 if [ -z "${SKIP_MODELS:-}" ]; then
   say "Downloading the Demucs separation model (~80 MB)"

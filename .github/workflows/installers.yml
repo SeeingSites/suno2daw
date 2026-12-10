@@ -5,7 +5,8 @@ name: Installers
 #   Linux   .deb and .tar.gz   x86_64 and ARM64
 #   Windows setup .exe and portable .zip   x64
 # A push to main publishes release v<version> (from pyproject.toml) the first time that version builds;
-# later runs only add installers the release doesn't have yet. Bump the version to publish a new one.
+# later runs add or replace that version's installers. Each installer is kept only after it installed
+# and passed its tests on its platform, so a failed platform never reaches the release.
 # A pushed v* tag publishes that tag's release the same way.
 
 on:
@@ -47,12 +48,6 @@ jobs:
       - name: Build the package
         run: packaging/macos/build-pkg.sh
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer-macos-${{ matrix.arch }}
-          path: dist/*.pkg
-          compression-level: 0
-
       - name: Remove the build copy, install the package like a user would
         run: |
           sudo rm -rf /opt/suno2daw
@@ -93,6 +88,13 @@ jobs:
           sudo /opt/suno2daw/uninstall.sh
           test ! -e /opt/suno2daw && test ! -e /usr/local/bin/suno2daw
 
+      - name: Keep the installer (only after every test above passed)
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos-${{ matrix.arch }}
+          path: dist/*.pkg
+          compression-level: 0
+
   macos-script:
     name: macOS script installer (no admin)
     runs-on: macos-latest
@@ -125,14 +127,6 @@ jobs:
 
       - name: Build
         run: python packaging/portable/build.py linux-${{ matrix.arch }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer-linux-${{ matrix.arch }}
-          path: |
-            dist/*.deb
-            dist/*.tar.gz
-          compression-level: 0
 
       - name: Install the .deb like a user would
         run: |
@@ -169,6 +163,15 @@ jobs:
           ~/.local/share/suno2daw/uninstall.sh
           test ! -e ~/.local/bin/suno2daw
 
+      - name: Keep the installer (only after every test above passed)
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+          compression-level: 0
+
   windows:
     name: Windows x64 setup .exe and .zip
     runs-on: windows-latest
@@ -193,14 +196,6 @@ jobs:
           & $iscc /Q "/DVersion=$ver" "/DStage=$stage" "/DOutDir=$PWD\dist" packaging\windows\suno2daw.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer-windows-x64
-          path: |
-            dist/*-setup.exe
-            dist/*.zip
-          compression-level: 0
 
       - name: Install with the setup .exe like a user would, and test it
         shell: pwsh
@@ -227,10 +222,19 @@ jobs:
           Start-Process -Wait -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
           if (Test-Path "$app\python") { throw "uninstall left files behind" }
 
+      - name: Keep the installer (only after every test above passed)
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows-x64
+          path: |
+            dist/*-setup.exe
+            dist/*.zip
+          compression-level: 0
+
   release:
     name: Publish the release
     needs: [macos, macos-script, linux, windows]
-    # Publishes whatever built and passed, even if one platform failed; the summary lists what's missing.
+    # Publishes the installers that passed, even if another platform failed; the summary lists the results.
     if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     steps:
@@ -249,8 +253,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             have=$(gh release view "$TAG" --json assets -q '.assets[].name')
             for f in dist/*; do
-              if grep -qxF "$(basename "$f")" <<< "$have"; then echo "already there: $(basename "$f")"
-              else gh release upload "$TAG" "$f"; fi
+              # Only tested installers get here, so a newer build of the same version replaces the old one.
+              gh release upload "$TAG" "$f" --clobber
             done
           else
             sed -e "s/@VERSION@/$VER/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" packaging/release-notes.md > notes.md

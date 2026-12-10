@@ -74,10 +74,12 @@ def main() -> None:
     assert len(found) == 1, found
     shutil.copytree(found[0], stage / "python", symlinks=True)
     py = stage / "python" / ("python.exe" if windows else "bin/python3")
-    pip = ["uv", "pip", "install", "--python", py, "--break-system-packages"]
-    if not windows:
-        # PyPI's Linux PyTorch carries several GB of CUDA libraries; the CPU build is all this needs.
-        run(*pip, "torch", "--index-url", "https://download.pytorch.org/whl/cpu", env=env)
+    # numba/llvmlite only as prebuilt wheels (uv then picks the newest version that has one), and PyTorch
+    # from its CPU-only index: PyPI's Linux PyTorch carries several GB of CUDA libraries.
+    pip = ["uv", "pip", "install", "--python", py, "--break-system-packages",
+           "--only-binary", "llvmlite", "--only-binary", "numba", "--torch-backend", "cpu"]
+    # Some dependencies build C code with CMake; CMake 4 refuses their old minimum-version lines.
+    env["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
     run(*pip, f"{ROOT}[all]", env=env)
     listed = run(*pip[:2], "list", "--python", py, capture_output=True, text=True, env=env).stdout
     assert "nvidia" not in listed.lower(), "CUDA packages slipped in:\n" + listed

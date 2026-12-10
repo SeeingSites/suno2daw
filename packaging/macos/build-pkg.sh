@@ -32,7 +32,8 @@ uv python install 3.11
 PY="$(uv python find --python-preference only-managed 3.11)"
 case "$PY" in "$PREFIX"/*) ;; *) echo "managed Python landed outside $PREFIX: $PY"; exit 1;; esac
 uv venv --python "$PY" "$PREFIX/venv"
-uv pip install --python "$PREFIX/venv/bin/python" "$ROOT_DIR[all]"
+CMAKE_POLICY_VERSION_MINIMUM=3.5 uv pip install --python "$PREFIX/venv/bin/python" \
+  --only-binary llvmlite --only-binary numba "$ROOT_DIR[all]"
 
 echo "== Demucs weights (htdemucs_6s) into $PREFIX/models"
 # Demucs fetches from Hugging Face (newer releases) or Meta's server (older): cache both places in the bundle.

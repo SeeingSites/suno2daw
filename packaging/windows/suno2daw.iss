@@ -32,6 +32,10 @@ WizardStyle=modern
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[UninstallDelete]
+; Python writes caches next to its modules while it runs; remove the whole folder, not just what was installed.
+Type: filesandordirs; Name: "{app}"
+
 [Icons]
 Name: "{userprograms}\SoundCraft (suno2daw)"; Filename: "{app}\soundcraft\soundcraft.exe"
 Name: "{userprograms}\suno2daw walkthrough"; Filename: "{app}\WALKTHROUGH.md"

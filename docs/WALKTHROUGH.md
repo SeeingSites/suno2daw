@@ -141,7 +141,7 @@ only start sound after a click or tap), then File > Open Session... and pick it,
 - **Saving** downloads a new `.scraftz`. Open that one next time; the browser keeps nothing.
 - **Memory:** the whole project lives in the tab's memory, about 90 MB for a 3-minute song with all its
   stems. A computer or iPad copes easily; a phone may reload the tab with larger projects.
-- **Blank page?** Add `?webgl` to the address (`.../soundcraft/?webgl`) to use the older graphics path.
+- **Blank page?** Add `?webgl` to the address (`.../soundcraft/?empty&webgl`) to use the older graphics path.
 - The desktop app reads normal `.scraft` folders, not `.scraftz`, so keep working from the folder on your Mac.
 
 ## 5. Produce in your own DAW (Ableton, Logic, FL Studio, Bitwig, Reaper...)

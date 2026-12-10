@@ -106,6 +106,7 @@ Layout: `src/suno2daw/`
 - `roles.py`: per-part settings
 - `templates/`: the project `AGENTS.md` and `CLAUDE.md`
 
-Packaging: `packaging/macos/` and `.github/workflows/macos.yml` build the `.pkg` and test it on a real
-Mac. Change behaviour together with its benchmark: `bench/synthetic.py` scores note accuracy against
+Packaging: `packaging/macos/` (the `.pkg`), `packaging/portable/build.py` (Linux `.deb`/`.tar.gz`, Windows
+folder) and `packaging/windows/suno2daw.iss` (Windows setup `.exe`). `.github/workflows/installers.yml`
+builds each one, installs it and runs the benchmark on that platform, then publishes the release. Change behaviour together with its benchmark: `bench/synthetic.py` scores note accuracy against
 a known song.

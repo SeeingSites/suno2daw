@@ -56,6 +56,29 @@ def _sum_stems(stems: dict[str, Path], dest: Path) -> Path:
     return dest
 
 
+def _decode_with_ffmpeg(src: Path, sr: int):
+    """Decode with ffmpeg (the bundled imageio-ffmpeg binary, else one on PATH). None if there's none
+    or it fails. Covers M4A/AAC/Opus on Linux and Windows, where librosa has no decoder for them."""
+    import shutil
+    import subprocess
+    import tempfile
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 - not installed, or no binary for this platform
+        exe = shutil.which("ffmpeg")
+    if not exe:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "decoded.wav"
+        proc = subprocess.run([exe, "-nostdin", "-v", "error", "-i", str(src), "-vn", "-ac", "2", "-ar", str(sr),
+                               "-c:a", "pcm_f32le", str(wav)], capture_output=True)
+        if proc.returncode != 0 or not wav.is_file():
+            return None
+        y, _ = sf.read(str(wav), always_2d=True)
+    return y.T
+
+
 def prepare_input(src: Path, dest: Path, sr: int = 44100) -> Path:
     """Decode any audio file librosa can read (WAV, AIFF, FLAC, MP3, OGG, and M4A/AAC/Opus through
     ffmpeg or Core Audio) into a 44.1 kHz stereo WAV. Every later step, and SoundCraft, reads that one file."""
@@ -68,8 +91,11 @@ def prepare_input(src: Path, dest: Path, sr: int = 44100) -> Path:
             warnings.simplefilter("ignore")
             y, _ = librosa.load(str(src), sr=sr, mono=False)
     except Exception as e:  # noqa: BLE001 - decoder errors come in many types
-        raise ValueError(f"can't decode {src.name}: {e}. Convert it to WAV first, or install ffmpeg "
-                         f"(brew install ffmpeg) for formats like M4A/AAC/Opus") from e
+        y = _decode_with_ffmpeg(src, sr)
+        if y is None:
+            raise ValueError(f"can't decode {src.name}: {e}. Convert it to WAV first, or install ffmpeg "
+                             f"(pip install imageio-ffmpeg, or brew/apt install ffmpeg) for formats like "
+                             f"M4A/AAC/Opus") from e
     if y.ndim == 1:
         y = np.stack([y, y])
     y = y[:2]

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the macOS installer package (Apple silicon). Run on a Mac from the repository root:
-#     packaging/macos/build-pkg.sh            -> dist/suno2daw-<version>-macos-arm64.pkg
+# Build the macOS installer package for the Mac it runs on. Run from the repository root:
+#     packaging/macos/build-pkg.sh   -> dist/suno2daw-<version>-macos-arm64.pkg  (Apple silicon)
+#                                    -> dist/suno2daw-<version>-macos-x86_64.pkg (Intel)
 #
 # What the package installs:
 #   /opt/suno2daw/            Python 3.11 (standalone), a venv with suno2daw + Demucs + Basic Pitch,
@@ -16,10 +17,10 @@ set -euo pipefail
 PREFIX=/opt/suno2daw
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT_DIR/pyproject.toml" | head -1)"
-ARCH="$(uname -m)"; [ "$ARCH" = "arm64" ] || { echo "build on Apple silicon (got $ARCH)"; exit 1; }
+ARCH="$(uname -m)"; case "$ARCH" in arm64|x86_64) ;; *) echo "unsupported Mac: $ARCH"; exit 1;; esac
 WORK="$ROOT_DIR/build/macos"
 DIST="$ROOT_DIR/dist"
-PKG="$DIST/suno2daw-$VERSION-macos-arm64.pkg"
+PKG="$DIST/suno2daw-$VERSION-macos-$ARCH.pkg"
 SOUNDCRAFT_TAG="${SOUNDCRAFT_TAG:-}"   # empty = latest release
 
 rm -rf "$WORK"; mkdir -p "$WORK" "$DIST"
@@ -86,7 +87,7 @@ plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/app.plist"
 pkgbuild --root "$WORK/app-root" --component-plist "$WORK/app.plist" --install-location /Applications \
   --identifier com.seeingsites.suno2daw.soundcraft --version "$VERSION" "$WORK/soundcraft-app.pkg"
 
-sed "s/@VERSION@/$VERSION/g" "$ROOT_DIR/packaging/macos/distribution.xml" > "$WORK/distribution.xml"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCH@/$ARCH/g" "$ROOT_DIR/packaging/macos/distribution.xml" > "$WORK/distribution.xml"
 productbuild --distribution "$WORK/distribution.xml" --resources "$ROOT_DIR/packaging/macos/resources" \
   --package-path "$WORK" "$PKG"
 ls -lh "$PKG"

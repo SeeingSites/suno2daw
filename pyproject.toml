@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 transcribe = ["basic-pitch[onnx]>=0.4"]
 separate = ["demucs>=4.0"]
-all = ["basic-pitch[onnx]>=0.4", "demucs>=4.0"]
+all = ["basic-pitch[onnx]>=0.4", "demucs>=4.0", "imageio-ffmpeg>=0.5"]
 dev = ["pytest>=7"]
 
 [project.scripts]

@@ -15,19 +15,29 @@ Not affiliated with Suno or ArtCraft.
 
 ## Install
 
-**Mac (Apple silicon):** download the `.pkg` from the [latest release](https://github.com/SeeingSites/suno2daw/releases/latest)
-and open it. If macOS blocks it, right-click it and choose **Open**: it isn't signed with an Apple
-Developer ID yet. It installs suno2daw with everything it needs, including the separation model, so it
-works offline. It also installs [SoundCraft](https://github.com/storytold/soundcraft), the open-source
-DAW the sessions open in, from its official signed release.
+Download the installer for your computer from the [latest release](https://github.com/SeeingSites/suno2daw/releases/latest).
+Each one bundles everything: its own Python, the separation and transcription models (so it works
+offline), ffmpeg, and [SoundCraft](https://github.com/storytold/soundcraft), the open-source DAW the
+sessions open in, from its official release.
 
-**Mac (Intel), or without admin rights:**
+| Computer | File |
+|---|---|
+| Mac, Apple silicon | `suno2daw-<ver>-macos-arm64.pkg` |
+| Mac, Intel | `suno2daw-<ver>-macos-x86_64.pkg` |
+| Windows 10/11 x64 (ARM PCs run it through emulation) | `suno2daw-<ver>-windows-x64-setup.exe`, or the portable `.zip` |
+| Ubuntu/Debian, x86_64 or ARM64 | `suno2daw-<ver>-linux-x86_64.deb` / `-linux-aarch64.deb` |
+| Any Linux, x86_64 or ARM64 | `suno2daw-<ver>-linux-x86_64.tar.gz` / `-linux-aarch64.tar.gz` (unpack, run `./install.sh`) |
+
+The installers aren't code-signed yet: on a Mac right-click the `.pkg` and choose **Open**; on Windows
+click **More info → Run anyway**.
+
+**Mac without admin rights:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/SeeingSites/suno2daw/main/scripts/install-macos.sh | bash
 ```
 
-**Linux, or from source** (Python 3.10 or 3.11; Basic Pitch doesn't support 3.12+ yet):
+**From source** (Python 3.10 or 3.11; Basic Pitch doesn't support 3.12+ yet):
 
 ```sh
 pip install "suno2daw[all] @ git+https://github.com/SeeingSites/suno2daw"

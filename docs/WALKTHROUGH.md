@@ -10,9 +10,10 @@ Time: about 10 minutes to install once, then 1-3 minutes per song to convert.
 
 ## 1. Install (once)
 
-### Mac with Apple silicon (M1 or later): the installer
+### Mac: the installer
 
-1. Download `suno2daw-<version>-macos-arm64.pkg` from the
+1. Download `suno2daw-<version>-macos-arm64.pkg` (Apple silicon: M1 or later) or
+   `suno2daw-<version>-macos-x86_64.pkg` (Intel) from the
    [latest release](https://github.com/SeeingSites/suno2daw/releases/latest).
 2. Open it. If macOS says it "can't be opened because Apple cannot check it for malicious software",
    right-click (or Control-click) the file, choose **Open**, then **Open** again. The package isn't
@@ -27,7 +28,7 @@ It installs:
 
 It needs about 1.5 GB.
 
-### Intel Mac, or no admin rights: the script
+### Mac without admin rights: the script
 
 Open **Terminal** and paste:
 
@@ -37,10 +38,40 @@ curl -fsSL https://raw.githubusercontent.com/SeeingSites/suno2daw/main/scripts/i
 
 Everything goes into `~/.suno2daw`, and SoundCraft into `/Applications` (or `~/Applications`).
 
-### Linux
+### Windows 10 or 11
 
-Python 3.10 or 3.11: `pip install "suno2daw[all] @ git+https://github.com/SeeingSites/suno2daw"`.
-Then run `scripts/install-soundcraft.sh` to build SoundCraft's command-line tool.
+1. Download `suno2daw-<version>-windows-x64-setup.exe` from the
+   [latest release](https://github.com/SeeingSites/suno2daw/releases/latest). It also runs on ARM PCs
+   (Snapdragon), through Windows' built-in x64 emulation.
+2. Run it. If Windows SmartScreen says it "protected your PC", click **More info**, then **Run anyway**:
+   the installer isn't code-signed yet. It needs no admin rights.
+3. When it finishes, open a **new** PowerShell or Command Prompt window (the old ones don't see the
+   new `PATH` yet).
+
+It installs everything into `%LOCALAPPDATA%\Programs\suno2daw` and adds **SoundCraft (suno2daw)** to
+the Start menu. Uninstall it from Settings > Apps. Prefer no installer? Unzip
+`suno2daw-<version>-windows-x64.zip` anywhere and run `bin\suno2daw.cmd`.
+
+On Windows, paths look like `C:\Users\you\Music\my-song.mp3` instead of `~/Music/my-song.mp3`. The
+commands are otherwise the same.
+
+### Linux (x86_64 or ARM64)
+
+Ubuntu, Debian, Mint, Pop!_OS: download the `.deb` for your machine (`x86_64` for most PCs, `aarch64`
+for ARM, like a Raspberry Pi 5) and install it:
+
+```sh
+sudo apt install ./suno2daw-<version>-linux-x86_64.deb
+```
+
+Any other distribution (glibc 2.35 or newer), no root needed:
+
+```sh
+tar -xzf suno2daw-<version>-linux-x86_64.tar.gz
+./suno2daw-<version>-linux-x86_64/install.sh       # into ~/.local; remove with ~/.local/share/suno2daw/uninstall.sh
+```
+
+Both add **SoundCraft (suno2daw)** to your app menu.
 
 ### Check
 

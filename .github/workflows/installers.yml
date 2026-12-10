@@ -1,0 +1,264 @@
+name: Installers
+
+# Builds, installs and tests suno2daw's installers on every platform, then publishes them:
+#   macOS   .pkg   Apple silicon and Intel (plus the no-admin script installer, tested)
+#   Linux   .deb and .tar.gz   x86_64 and ARM64
+#   Windows setup .exe and portable .zip   x64
+# A push to main publishes release v<version> (from pyproject.toml) the first time that version builds;
+# later runs only add installers the release doesn't have yet. Bump the version to publish a new one.
+# A pushed v* tag publishes that tag's release the same way.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "packaging/**"
+      - "scripts/install-macos.sh"
+      - "bench/**"
+      - "docs/**"
+      - ".github/workflows/installers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }} .pkg
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Build the package
+        run: packaging/macos/build-pkg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos-${{ matrix.arch }}
+          path: dist/*.pkg
+          compression-level: 0
+
+      - name: Remove the build copy, install the package like a user would
+        run: |
+          sudo rm -rf /opt/suno2daw
+          rm -rf /Applications/SoundCraft.app
+          sudo installer -pkg dist/*.pkg -target /
+          ls -la /usr/local/bin/suno2daw /usr/local/bin/soundcraft-cli
+          pkgutil --pkgs | grep seeingsites
+
+      - name: suno2daw doctor
+        run: suno2daw doctor
+
+      - name: Benchmark from stems with the installed tools
+        run: |
+          SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
+            --soundcraft /usr/local/bin/soundcraft-cli --work "$RUNNER_TEMP/stems"
+
+      - name: Benchmark from one mixed file (Demucs with the bundled weights)
+        run: |
+          TORCH_HOME=/opt/suno2daw/models HF_HOME=/opt/suno2daw/models/hf HF_HUB_OFFLINE=1 \
+          SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/venv/bin/python bench/synthetic.py \
+            --soundcraft /usr/local/bin/soundcraft-cli --work "$RUNNER_TEMP/mix" --from-mix
+
+      - name: suno2daw run on an AAC (.m4a) file, then edit and undo the session
+        run: |
+          afconvert -f m4af -d aac "$RUNNER_TEMP/mix/mix.wav" "$RUNNER_TEMP/song.m4a"
+          HF_HUB_OFFLINE=1 suno2daw run "$RUNNER_TEMP/song.m4a" -o "$RUNNER_TEMP/song"
+          test -f "$RUNNER_TEMP/song/song.scraft"
+          test -f "$RUNNER_TEMP/song/renders/preview.wav"
+          suno2daw inspect "$RUNNER_TEMP/song/song.scraft" > /dev/null
+          suno2daw edit "$RUNNER_TEMP/song/song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' \
+            --bounce "$RUNNER_TEMP/song/renders/edit.wav"
+          suno2daw compare "$RUNNER_TEMP/song/renders/edit.wav" "$RUNNER_TEMP/song/song.wav"
+          suno2daw undo "$RUNNER_TEMP/song/song.scraft"
+          suno2daw bundle "$RUNNER_TEMP/song/song.scraft"
+
+      - name: Uninstall
+        run: |
+          sudo /opt/suno2daw/uninstall.sh
+          test ! -e /opt/suno2daw && test ! -e /usr/local/bin/suno2daw
+
+  macos-script:
+    name: macOS script installer (no admin)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from this checkout
+        run: SUNO2DAW_SOURCE="$GITHUB_WORKSPACE" bash scripts/install-macos.sh
+      - name: Doctor and a benchmark run with the installed copy
+        run: |
+          ~/.local/bin/suno2daw doctor
+          SUNO2DAW_USE_INSTALLED=1 ~/.suno2daw/venv/bin/python bench/synthetic.py \
+            --soundcraft ~/.suno2daw/bin/soundcraft-cli --work "$RUNNER_TEMP/stems"
+
+  linux:
+    name: Linux ${{ matrix.arch }} .deb and .tar.gz
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: Build
+        run: python packaging/portable/build.py linux-${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+          compression-level: 0
+
+      - name: Install the .deb like a user would
+        run: |
+          rm -rf build
+          sudo apt-get update -qq
+          sudo apt-get install -y ./dist/*.deb
+          which suno2daw
+          suno2daw doctor
+
+      - name: Benchmark from stems with the installed tools
+        run: |
+          SUNO2DAW_USE_INSTALLED=1 /opt/suno2daw/python/bin/python3 bench/synthetic.py \
+            --soundcraft /opt/suno2daw/bin/soundcraft-cli --work "$RUNNER_TEMP/stems"
+
+      - name: suno2daw run on an AAC (.m4a) file (bundled ffmpeg and offline weights), edit and undo
+        run: |
+          FFMPEG=$(/opt/suno2daw/python/bin/python3 -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+          "$FFMPEG" -v error -i "$RUNNER_TEMP/stems/project/song.wav" -c:a aac "$RUNNER_TEMP/song.m4a"
+          HF_HUB_OFFLINE=1 suno2daw run "$RUNNER_TEMP/song.m4a" -o "$RUNNER_TEMP/song"
+          test -f "$RUNNER_TEMP/song/song.scraft"
+          suno2daw edit "$RUNNER_TEMP/song/song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' \
+            --bounce "$RUNNER_TEMP/song/renders/edit.wav"
+          suno2daw compare "$RUNNER_TEMP/song/renders/edit.wav" "$RUNNER_TEMP/song/song.wav"
+          suno2daw undo "$RUNNER_TEMP/song/song.scraft"
+
+      - name: Remove the .deb, then install from the .tar.gz without root
+        run: |
+          sudo apt-get remove -y suno2daw
+          test ! -e /opt/suno2daw/bin/suno2daw
+          mkdir -p "$RUNNER_TEMP/tar" && tar -C "$RUNNER_TEMP/tar" -xzf dist/*.tar.gz
+          "$RUNNER_TEMP"/tar/suno2daw-*/install.sh
+          ~/.local/bin/suno2daw doctor
+          ~/.local/bin/soundcraft-cli --version
+          ~/.local/share/suno2daw/uninstall.sh
+          test ! -e ~/.local/bin/suno2daw
+
+  windows:
+    name: Windows x64 setup .exe and .zip
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: Build the portable folder and .zip
+        run: python packaging/portable/build.py windows-x64
+
+      - name: Build the setup .exe (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $stage = Get-Content (Get-ChildItem dist\*.stage | Select-Object -First 1)
+          $ver = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & $iscc /Q "/DVersion=$ver" "/DStage=$stage" "/DOutDir=$PWD\dist" packaging\windows\suno2daw.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows-x64
+          path: |
+            dist/*-setup.exe
+            dist/*.zip
+          compression-level: 0
+
+      - name: Install with the setup .exe like a user would, and test it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item -Recurse -Force build
+          $setup = (Get-ChildItem dist\*-setup.exe | Select-Object -First 1).FullName
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $app = "$env:LOCALAPPDATA\Programs\suno2daw"
+          if (-not ((Get-ItemProperty HKCU:\Environment).Path -like "*$app\bin*")) { throw "bin is not on the user PATH" }
+          & "$app\bin\suno2daw.cmd" doctor
+          $py = "$app\python\python.exe"
+          $env:SUNO2DAW_MODELS = "$app\models"; $env:TORCH_HOME = "$app\models"; $env:HF_HOME = "$app\models\hf"
+          $env:HF_HUB_OFFLINE = '1'; $env:SOUNDCRAFT_CLI = "$app\soundcraft\soundcraft-cli.exe"; $env:PYTHONUTF8 = '1'
+          $env:SUNO2DAW_USE_INSTALLED = '1'
+          & $py bench/synthetic.py --soundcraft $env:SOUNDCRAFT_CLI --work "$env:RUNNER_TEMP\stems"
+          $ffmpeg = & $py -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          & $ffmpeg -v error -i "$env:RUNNER_TEMP\stems\project\song.wav" -c:a aac "$env:RUNNER_TEMP\song.m4a"
+          & $py -m suno2daw.cli run "$env:RUNNER_TEMP\song.m4a" -o "$env:RUNNER_TEMP\song"
+          & $py -m suno2daw.cli edit "$env:RUNNER_TEMP\song\song.scraft" 'mix.volume={"tracks":["Bass"],"db":-2}' --bounce "$env:RUNNER_TEMP\song\renders\edit.wav"
+          & $py -m suno2daw.cli compare "$env:RUNNER_TEMP\song\renders\edit.wav" "$env:RUNNER_TEMP\song\song.wav"
+          & $py -m suno2daw.cli undo "$env:RUNNER_TEMP\song\song.scraft"
+          Start-Process -Wait -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          if (Test-Path "$app\python") { throw "uninstall left files behind" }
+
+  release:
+    name: Publish the release
+    needs: [macos, macos-script, linux, windows]
+    # Publishes whatever built and passed, even if one platform failed; the summary lists what's missing.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: dist
+          merge-multiple: true
+      - name: Create the release or add missing installers
+        run: |
+          ls -l dist
+          ls dist/* >/dev/null 2>&1 || { echo "nothing built"; exit 1; }
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="$GITHUB_REF_NAME"; else TAG="v$VER"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            have=$(gh release view "$TAG" --json assets -q '.assets[].name')
+            for f in dist/*; do
+              if grep -qxF "$(basename "$f")" <<< "$have"; then echo "already there: $(basename "$f")"
+              else gh release upload "$TAG" "$f"; fi
+            done
+          else
+            sed -e "s/@VERSION@/$VER/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" packaging/release-notes.md > notes.md
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "suno2daw $TAG" --notes-file notes.md
+          fi
+          {
+            echo "## $TAG"
+            gh release view "$TAG" --json assets -q '.assets[] | "- \(.name) (\(.size / 1048576 | floor) MB)"'
+            echo
+            echo "Jobs: macOS ${{ needs.macos.result }}, macOS script ${{ needs.macos-script.result }}, Linux ${{ needs.linux.result }}, Windows ${{ needs.windows.result }}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -123,6 +123,27 @@ Stem files are recognised by name: drums, bass, vocals/vox, piano/keys, guitar, 
 
 ---
 
+### 4b. Or open it in a browser
+
+SoundCraft also runs in a web browser, on a computer, an iPad or a phone, with nothing to install:
+**https://seeingsites.github.io/suno2daw/**. Everything runs on your device; nothing is uploaded.
+
+A browser can't open a folder, so pack the project into one file first:
+
+```sh
+cd ~/Music/my-song
+suno2daw bundle song.scraft          # writes song.scraftz: the session plus its audio
+```
+
+Send `song.scraftz` to the device (AirDrop, iCloud Drive, email), open the site, click once (browsers
+only start sound after a click or tap), then File > Open Session... and pick it, or drop it on the page.
+
+- **Saving** downloads a new `.scraftz`. Open that one next time; the browser keeps nothing.
+- **Memory:** the whole project lives in the tab's memory, about 90 MB for a 3-minute song with all its
+  stems. A computer or iPad copes easily; a phone may reload the tab with larger projects.
+- **Blank page?** Add `?webgl` to the address (`.../soundcraft/?webgl`) to use the older graphics path.
+- The desktop app reads normal `.scraft` folders, not `.scraftz`, so keep working from the folder on your Mac.
+
 ## 5. Produce in your own DAW (Ableton, Logic, FL Studio, Bitwig, Reaper...)
 
 `daw-export/` is made for this. Everything in it starts at bar 1:

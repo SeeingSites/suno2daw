@@ -60,6 +60,13 @@ Agents can't listen, so `suno2daw compare render.wav song.wav` measures a render
 loudness (ITU BS.1770, matching SoundCraft's own meter), tonal balance in six bands, and stereo width.
 It prints plain-language notes like "air band +4.7 dB vs reference (too much)".
 
+## Try SoundCraft in a browser
+
+SoundCraft has a browser version. This repository publishes it on GitHub Pages:
+**https://seeingsites.github.io/suno2daw/** (on a phone, tablet or any computer; nothing is uploaded).
+Run `suno2daw bundle song.scraft` in a project folder and open the `song.scraftz` it writes there with
+File > Open Session. See [the walkthrough](docs/WALKTHROUGH.md#4b-or-open-it-in-a-browser).
+
 ## Usage
 
 ```sh
@@ -76,6 +83,7 @@ suno2daw inspect song.scraft                     # session summary: tracks, clip
 suno2daw notes song.scraft Bass                  # one track's notes
 suno2daw edit song.scraft 'mix.volume={"tracks":["Keys"],"db":-8}' --bounce renders/v2.wav   # backed up first
 suno2daw undo song.scraft                        # revert the last edit
+suno2daw bundle song.scraft                      # one .scraftz file for SoundCraft in the browser
 suno2daw compare renders/v2.wav song.wav         # what to change to match the original
 suno2daw ears render.wav                         # loudness, balance and width as JSON
 suno2daw analyze song.wav                        # tempo, downbeat and key only

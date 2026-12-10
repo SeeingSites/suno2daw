@@ -61,6 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     u = sub.add_parser("undo", help="restore the session as it was before the last edit")
     u.add_argument("session", type=Path)
 
+    b = sub.add_parser("bundle", help="pack a session and its audio into one .scraftz (for SoundCraft in the browser)")
+    b.add_argument("session", type=Path)
+    b.add_argument("-o", "--out", type=Path, help="output file (default: next to the session, .scraftz)")
+
     sub.add_parser("commands", help="every SoundCraft command id with its parameters")
     sub.add_parser("doctor", help="check the installation")
 
@@ -110,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "undo":
             from .session import undo
             print(f"restored {args.session} from {undo(args.session).name}")
+        elif args.cmd == "bundle":
+            from .session import bundle
+            print(json.dumps(bundle(args.session, args.out), indent=2))
         elif args.cmd == "commands":
             import subprocess
             from .session import find_cli

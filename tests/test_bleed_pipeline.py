@@ -123,3 +123,26 @@ def test_prepare_input_rejects_missing_and_garbage(tmp_path):
     bad.write_bytes(b"not audio at all" * 100)
     with pytest.raises(ValueError):
         pipeline.prepare_input(bad, tmp_path / "o.wav")
+
+
+def test_bundle_packs_session_and_audio(tmp_path):
+    import json, zipfile
+    from suno2daw.session import bundle
+    (tmp_path / "Audio Files").mkdir()
+    (tmp_path / "Audio Files" / "Bass.wav").write_bytes(b"RIFFbass")
+    outside = tmp_path / "elsewhere"; outside.mkdir()
+    (outside / "Mix.wav").write_bytes(b"RIFFmix")
+    sess = {"name": "song", "sources": [
+        {"id": 1, "path": "Audio Files/Bass.wav"},
+        {"id": 2, "path": str(outside / "Mix.wav")},
+        {"id": 3, "path": "Audio Files/Bass.wav"},
+    ]}
+    (tmp_path / "song.scraft").write_text(json.dumps(sess))
+    res = bundle(tmp_path / "song.scraft")
+    assert res["audio_files"] == 2
+    z = zipfile.ZipFile(res["bundle"])
+    assert all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist())
+    assert sorted(z.namelist()) == ["Audio Files/Bass.wav", "Audio Files/Mix.wav", "song.scraft"]
+    inner = json.loads(z.read("song.scraft"))
+    assert [s["path"] for s in inner["sources"]] == ["Audio Files/Bass.wav", "Audio Files/Mix.wav", "Audio Files/Bass.wav"]
+    assert json.loads((tmp_path / "song.scraft").read_text()) == sess   # original untouched

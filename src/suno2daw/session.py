@@ -119,3 +119,42 @@ def undo(session: str | Path) -> Path:
     shutil.copy2(newest, session)
     newest.unlink()
     return newest
+
+
+def bundle(session: str | Path, out: str | Path | None = None) -> dict:
+    """Pack a session and its audio into one `.scraftz` file, the format SoundCraft's browser
+    version opens (File > Open Session...) and saves.
+
+    A bundle is a zip with stored (uncompressed) entries: the `.scraft` at the top level and each
+    audio file at the relative path the session names, normally `Audio Files/<name>.wav`. Sources
+    with absolute paths are copied in under `Audio Files/` and the session is rewritten to match.
+    """
+    import zipfile
+
+    session = Path(session)
+    data = json.loads(session.read_text())
+    base = session.parent
+    out = Path(out) if out else session.with_suffix(".scraftz")
+    used: dict[str, Path] = {}
+    missing: list[str] = []
+    for src in data.get("sources", []):
+        p = Path(src["path"])
+        disk = p if p.is_absolute() else base / p
+        if not disk.is_file():
+            missing.append(src["path"])
+            continue
+        inner = src["path"] if not p.is_absolute() and ".." not in p.parts else f"Audio Files/{p.name}"
+        stem, n = inner, 1
+        while inner in used and used[inner] != disk.resolve():
+            inner = f"{Path(stem).with_suffix('')}_{n:02d}{p.suffix}"
+            n += 1
+        used[inner] = disk.resolve()
+        src["path"] = inner
+    if missing:
+        raise FileNotFoundError(f"audio the session uses is missing: {', '.join(missing)}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as z:
+        z.writestr(session.name, json.dumps(data, indent=1))
+        for inner, disk in used.items():
+            z.write(disk, inner)
+    return {"bundle": str(out), "audio_files": len(used), "bytes": out.stat().st_size}

@@ -1,0 +1,70 @@
+name: SoundCraft in the browser (GitHub Pages)
+
+# Publishes SoundCraft's own browser build (storytold/soundcraft, MIT/Apache) at
+# https://<owner>.github.io/<repo>/soundcraft/ so it can be tried on any device. Nothing is built
+# here: the workflow takes the static site from SoundCraft's latest release, checks it in headless
+# Chromium with SoundCraft's own page test, and deploys it. Runs weekly to pick up new releases.
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/pages.yml", "site/**"]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download SoundCraft's web release
+        id: rel
+        run: |
+          tag=$(gh release view --repo storytold/soundcraft --json tagName -q .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir -p dl && gh release download "$tag" --repo storytold/soundcraft --pattern 'soundcraft-web-*.zip' --dir dl
+          ls -l dl
+          mkdir -p public/soundcraft unpacked
+          unzip -q dl/soundcraft-web-*.zip -d unpacked
+          cp -R unpacked/soundcraft-web-*/. public/soundcraft/
+          ls -l public/soundcraft
+
+      - name: Add the landing page
+        run: |
+          sed "s/@TAG@/${{ steps.rel.outputs.tag }}/g" site/index.html > public/index.html
+          touch public/.nojekyll
+
+      - name: Check the site in headless Chromium (SoundCraft's own page test)
+        run: |
+          git clone -q --depth 1 --branch "${{ steps.rel.outputs.tag }}" https://github.com/storytold/soundcraft sc-src \
+            || git clone -q --depth 1 https://github.com/storytold/soundcraft sc-src
+          npm init -y >/dev/null && npm i --no-audit --no-fund playwright >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node sc-src/apps/soundcraft-web/tests/page-api.mjs public/soundcraft
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}soundcraft/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

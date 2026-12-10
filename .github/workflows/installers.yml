@@ -99,6 +99,9 @@ jobs:
 
   macos-script:
     name: macOS script installer (no admin)
+    # After the .pkg jobs: a third concurrent macOS job tends to wait for a runner until it is cancelled.
+    needs: macos
+    if: ${{ !cancelled() }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

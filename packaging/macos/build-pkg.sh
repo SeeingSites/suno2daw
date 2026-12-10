@@ -22,6 +22,8 @@ WORK="$ROOT_DIR/build/macos"
 DIST="$ROOT_DIR/dist"
 PKG="$DIST/suno2daw-$VERSION-macos-$ARCH.pkg"
 SOUNDCRAFT_TAG="${SOUNDCRAFT_TAG:-}"   # empty = latest release
+# WaveCraft: SoundCraft with multi-sampled instruments, which suno2daw's instrument library needs.
+SOUNDCRAFT_REPO="${SOUNDCRAFT_REPO:-SeeingSites/WaveCraft}"
 
 rm -rf "$WORK"; mkdir -p "$WORK" "$DIST"
 sudo rm -rf "$PREFIX"; sudo mkdir -p "$PREFIX"; sudo chown "$(id -u):$(id -g)" "$PREFIX"
@@ -63,11 +65,11 @@ cp "$ROOT_DIR/LICENSE" "$PREFIX/LICENSE"
 cp "$ROOT_DIR/docs/WALKTHROUGH.md" "$PREFIX/WALKTHROUGH.md"
 find "$PREFIX" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
-echo "== SoundCraft (official release: the app, and the standalone signed soundcraft-cli)"
+echo "== SoundCraft from $SOUNDCRAFT_REPO (the app, and the standalone soundcraft-cli)"
 mkdir -p "$WORK/dl" "$WORK/app-root" "$WORK/cli"
-gh release view ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R storytold/soundcraft --json tagName,assets \
+gh release view ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R "$SOUNDCRAFT_REPO" --json tagName,assets \
   --jq '.tagName, (.assets[].name)'
-gh release download ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R storytold/soundcraft -D "$WORK/dl" \
+gh release download ${SOUNDCRAFT_TAG:+"$SOUNDCRAFT_TAG"} -R "$SOUNDCRAFT_REPO" -D "$WORK/dl" \
   -p '*-macos-universal.dmg' -p 'soundcraft-cli-*-macos-universal.zip'
 DMG="$(ls "$WORK"/dl/*.dmg | head -1)"
 MNT="$WORK/mnt"; mkdir -p "$MNT"

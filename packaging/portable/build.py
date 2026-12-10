@@ -18,7 +18,8 @@ The folder holds everything, so the tool works offline once installed:
     bin/          suno2daw, soundcraft, soundcraft-cli launchers (put this folder on PATH)
 
 Nothing in it records its own location, so it can be moved. Needs uv and gh (to fetch the SoundCraft
-release; set GH_TOKEN). SOUNDCRAFT_TAG picks a SoundCraft release (default: the latest).
+release; set GH_TOKEN). SOUNDCRAFT_REPO picks where SoundCraft comes from (default SeeingSites/WaveCraft,
+SoundCraft with multi-sampled instruments) and SOUNDCRAFT_TAG a release (default: the latest).
 """
 from __future__ import annotations
 
@@ -95,12 +96,13 @@ def main() -> None:
     print("== starter instruments (sampled, thinned)", flush=True)
     run(py, "-m", "suno2daw", "instruments", "starter", str(stage / "instruments"), env=env)
 
-    print("== SoundCraft (official release)", flush=True)
+    repo = os.environ.get("SOUNDCRAFT_REPO", "SeeingSites/WaveCraft")
+    print(f"== SoundCraft ({repo} release)", flush=True)
     tag = os.environ.get("SOUNDCRAFT_TAG") or run(
-        "gh", "release", "view", "-R", "storytold/soundcraft", "--json", "tagName", "-q", ".tagName",
+        "gh", "release", "view", "-R", repo, "--json", "tagName", "-q", ".tagName",
         capture_output=True, text=True).stdout.strip()
     dl = work / "dl"
-    run("gh", "release", "download", tag, "-R", "storytold/soundcraft", "-p", pattern, "-D", dl)
+    run("gh", "release", "download", tag, "-R", repo, "-p", pattern, "-D", dl)
     archive = next(dl.iterdir())
     unpacked = work / "sc"
     if windows:

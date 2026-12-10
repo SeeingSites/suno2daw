@@ -66,16 +66,17 @@ chmod 755 "$BIN_DIR/suno2daw"
 if [ -z "${SKIP_SOUNDCRAFT:-}" ]; then
   say "Downloading SoundCraft (latest official release)"
   TMP="$(mktemp -d)"
-  "$HOME_DIR/venv/bin/python" - "$TMP" <<'PY'
+  SOUNDCRAFT_REPO="${SOUNDCRAFT_REPO:-SeeingSites/WaveCraft}" "$HOME_DIR/venv/bin/python" - "$TMP" <<'PY'
 import json, os, sys, urllib.request
 dest = sys.argv[1]
+repo = os.environ["SOUNDCRAFT_REPO"]
 names = None
 # 1. The release page redirect: no API, no rate limit.
 try:
-    req = urllib.request.Request("https://github.com/storytold/soundcraft/releases/latest", method="HEAD")
+    req = urllib.request.Request(f"https://github.com/{repo}/releases/latest", method="HEAD")
     tag = urllib.request.urlopen(req).geturl().rstrip("/").rsplit("/", 1)[-1]
     ver = tag[1:] if tag.startswith("v") else tag
-    base = f"https://github.com/storytold/soundcraft/releases/download/{tag}"
+    base = f"https://github.com/{repo}/releases/download/{tag}"
     names = {"cli.zip": f"{base}/soundcraft-cli-{ver}-macos-universal.zip",
              "soundcraft.dmg": f"{base}/soundcraft-{ver}-macos-universal.dmg"}
     for kind, url in names.items():
@@ -83,7 +84,7 @@ try:
         urllib.request.urlretrieve(url, f"{dest}/{kind}")
 except Exception as e:  # 2. The API (authenticated when GITHUB_TOKEN is set), which lists exact names.
     print(f"  (release page lookup failed: {e}; asking the GitHub API)")
-    req = urllib.request.Request("https://api.github.com/repos/storytold/soundcraft/releases/latest")
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest")
     if os.environ.get("GITHUB_TOKEN"):
         req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
     rel = json.load(urllib.request.urlopen(req))

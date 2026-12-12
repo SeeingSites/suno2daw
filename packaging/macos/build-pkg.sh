@@ -6,8 +6,8 @@
 # What the package installs:
 #   /opt/suno2daw/            Python 3.11 (standalone), a venv with suno2daw + Demucs + Basic Pitch,
 #                             the Demucs htdemucs_6s weights (works offline), bin/suno2daw, uninstall.sh
-#   /opt/suno2daw/bin/soundcraft-cli   SoundCraft's standalone signed + notarized CLI (same release)
-#   /Applications/SoundCraft.app   the official signed + notarized SoundCraft app
+#   /opt/suno2daw/bin/soundcraft-cli   WaveCraft's standalone CLI (same release)
+#   /Applications/SoundCraft.app   the WaveCraft app (SoundCraft with multi-sampled instruments)
 #   /usr/local/bin/suno2daw, /usr/local/bin/soundcraft-cli   links (postinstall)
 #
 # Needs: uv (https://docs.astral.sh/uv/), gh (to fetch the SoundCraft release), sudo (the venv is built in

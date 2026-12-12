@@ -14,7 +14,7 @@ The folder holds everything, so the tool works offline once installed:
     python/       standalone CPython 3.11 with suno2daw, Basic Pitch, Demucs, PyTorch (CPU), ffmpeg
     models/       the Demucs htdemucs_6s weights
     instruments/  the starter set of sampled instruments (suno2daw instruments starter)
-    soundcraft/   SoundCraft's official release for this platform: the app and soundcraft-cli
+    soundcraft/   the WaveCraft release for this platform (SoundCraft with multi-sampled instruments)
     bin/          suno2daw, soundcraft, soundcraft-cli launchers (put this folder on PATH)
 
 Nothing in it records its own location, so it can be moved. Needs uv and gh (to fetch the SoundCraft

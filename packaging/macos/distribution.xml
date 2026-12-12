@@ -16,7 +16,7 @@
     <choice id="core" title="suno2daw" description="The converter: Python 3.11, Demucs, Basic Pitch and the separation model, in /opt/suno2daw." enabled="false">
         <pkg-ref id="com.seeingsites.suno2daw"/>
     </choice>
-    <choice id="soundcraft" title="SoundCraft" description="The DAW the sessions open in (official signed release), in /Applications. Untick to keep a copy you already have.">
+    <choice id="soundcraft" title="SoundCraft" description="The DAW the sessions open in (WaveCraft: SoundCraft with multi-sampled instruments), in /Applications. Untick to keep a copy you already have.">
         <pkg-ref id="com.seeingsites.suno2daw.soundcraft"/>
     </choice>
     <pkg-ref id="com.seeingsites.suno2daw">suno2daw-core.pkg</pkg-ref>

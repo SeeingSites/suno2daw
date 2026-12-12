@@ -4,10 +4,10 @@ name: Installers
 #   macOS   .pkg   Apple silicon and Intel (plus the no-admin script installer, tested)
 #   Linux   .deb and .tar.gz   x86_64 and ARM64
 #   Windows setup .exe and portable .zip   x64
-# A push to main publishes release v<version> (from pyproject.toml) the first time that version builds;
-# later runs add or replace that version's installers. Each installer is kept only after it installed
-# and passed its tests on its platform, so a failed platform never reaches the release.
-# A pushed v* tag publishes that tag's release the same way.
+# A push to main publishes release v<version> (from pyproject.toml) when that version has no release
+# or tag yet, and only after every platform built, installed and passed its tests. An existing release
+# is never changed: to publish again, bump the version in pyproject.toml. A pushed v* tag publishes
+# that tag's release the same way. Pull requests and dev/** branches build and test without publishing.
 
 on:
   push:
@@ -21,16 +21,60 @@ on:
       - "bench/**"
       - "docs/**"
       - ".github/workflows/installers.yml"
+  pull_request:  # builds and tests every installer, never publishes
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "packaging/**"
+      - "scripts/install-macos.sh"
+      - "bench/**"
+      - "docs/**"
+      - ".github/workflows/installers.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GH_TOKEN: ${{ github.token }}
   GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
+  version:
+    name: Version and release check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
+          test -n "$VER"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+            # A pushed tag exists by definition; it counts as released once it has a release.
+            if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then EXISTS=true; else EXISTS=false; fi
+          else
+            TAG="v$VER"
+            if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+              || git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              EXISTS=true
+            else
+              EXISTS=false
+            fi
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "exists=$EXISTS" >> "$GITHUB_OUTPUT"
+          if [ "$EXISTS" = true ]; then
+            echo "$TAG already released: bump the version to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$TAG is not released yet" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   macos:
     name: macOS ${{ matrix.arch }} .pkg
     strategy:
@@ -246,36 +290,45 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [macos, macos-script, linux, windows]
-    # Publishes the installers that passed, even if another platform failed; the summary lists the results.
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    needs: [version, macos, macos-script, linux, windows]
+    # Runs only when every build job above succeeded, and only for pushes to main, v* tags, or Run
+    # workflow on main. Never on pull requests.
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VER: ${{ needs.version.outputs.version }}
     steps:
+      - name: Already released
+        if: needs.version.outputs.exists == 'true'
+        run: |
+          echo "$TAG already released: bump the version to publish"
+          echo "$TAG already released: bump the version to publish. Nothing was uploaded." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
+        if: needs.version.outputs.exists == 'false'
       - uses: actions/download-artifact@v4
+        if: needs.version.outputs.exists == 'false'
         with:
           pattern: installer-*
           path: dist
           merge-multiple: true
-      - name: Create the release or add missing installers
+      - name: Create the release
+        if: needs.version.outputs.exists == 'false'
         run: |
           ls -l dist
           ls dist/* >/dev/null 2>&1 || { echo "nothing built"; exit 1; }
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="$GITHUB_REF_NAME"; else TAG="v$VER"; fi
+          # Never upload onto an existing release: one may have appeared since the version check.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            have=$(gh release view "$TAG" --json assets -q '.assets[].name')
-            for f in dist/*; do
-              # Only tested installers get here, so a newer build of the same version replaces the old one.
-              gh release upload "$TAG" "$f" --clobber
-            done
-          else
-            sed -e "s/@VERSION@/$VER/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" packaging/release-notes.md > notes.md
-            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "suno2daw $TAG" --notes-file notes.md
+            echo "$TAG already released: bump the version to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          sed -e "s/@VERSION@/$VER/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" packaging/release-notes.md > notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "suno2daw $TAG" --notes-file notes.md
           {
             echo "## $TAG"
             gh release view "$TAG" --json assets -q '.assets[] | "- \(.name) (\(.size / 1048576 | floor) MB)"'
-            echo
-            echo "Jobs: macOS ${{ needs.macos.result }}, macOS script ${{ needs.macos-script.result }}, Linux ${{ needs.linux.result }}, Windows ${{ needs.windows.result }}"
           } >> "$GITHUB_STEP_SUMMARY"

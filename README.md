@@ -17,8 +17,9 @@ Not affiliated with Suno or ArtCraft.
 
 Download the installer for your computer from the [latest release](https://github.com/SeeingSites/suno2daw/releases/latest).
 Each one bundles everything: its own Python, the separation and transcription models (so it works
-offline), ffmpeg, and [SoundCraft](https://github.com/storytold/soundcraft), the open-source DAW the
-sessions open in, from its official release.
+offline), ffmpeg, a starter set of sampled instruments, and [WaveCraft](https://github.com/SeeingSites/WaveCraft),
+the open-source DAW the sessions open in: a fork of [SoundCraft](https://github.com/storytold/soundcraft)
+with multi-sampled instruments.
 
 | Computer | File |
 |---|---|

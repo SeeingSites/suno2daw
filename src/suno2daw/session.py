@@ -78,11 +78,26 @@ def notes(session: str | Path, track: str, cli: str | None = None) -> list[dict]
     return out
 
 
+def _backups(session: Path) -> list[Path]:
+    """This session's backups, oldest first (their names sort in the order they were made)."""
+    folder = session.parent / ".suno2daw-backups"
+    return sorted(folder.glob(f"{session.stem}-*.scraft")) if folder.is_dir() else []
+
+
 def backup(session: str | Path) -> Path:
+    """Copy the session to ``.suno2daw-backups/``, under a name that sorts after every earlier backup,
+    so ``undo`` always restores the newest one, even for edits made within the same second."""
     session = Path(session)
     folder = session.parent / ".suno2daw-backups"
     folder.mkdir(exist_ok=True)
-    dest = folder / f"{session.stem}-{time.strftime('%Y%m%d-%H%M%S')}-{time.monotonic_ns() % 10**6:06d}.scraft"
+    ns = time.time_ns()
+    name = f"{session.stem}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(ns // 10**9))}-{ns % 10**9:09d}"
+    earlier = _backups(session)
+    if earlier and f"{name}.scraft" <= earlier[-1].name:
+        # The clock went back, or stood still: number this one just after the newest backup.
+        head, _, digits = earlier[-1].stem.rpartition("-")
+        name = f"{head}-{int(digits) + 1:0{len(digits)}d}" if digits.isdigit() else f"{earlier[-1].stem}-1"
+    dest = folder / f"{name}.scraft"
     shutil.copy2(session, dest)
     return dest
 
@@ -111,8 +126,7 @@ def edit(session: str | Path, commands: list[str], cli: str | None = None, *,
 def undo(session: str | Path) -> Path:
     """Restore the newest backup (and remove it, so repeated undo walks further back)."""
     session = Path(session)
-    folder = session.parent / ".suno2daw-backups"
-    backups = sorted(folder.glob(f"{session.stem}-*.scraft")) if folder.is_dir() else []
+    backups = _backups(session)
     if not backups:
         raise RuntimeError("nothing to undo: no backups beside this session")
     newest = backups[-1]

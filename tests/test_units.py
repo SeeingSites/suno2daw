@@ -177,6 +177,16 @@ def test_lufs_calibration(tmp_path):
     assert any("quieter" in n for n in res["notes"])
 
 
+def test_finish_message_points_at_what_to_open(tmp_path):
+    from suno2daw.cli import finish_message
+
+    full = finish_message(tmp_path, {"session": "s", "preview": "p", "daw_export": "d"})
+    assert "song.scraft" in full and "renders/preview.wav" in full and "daw-export/" in full
+    assert f"cd {tmp_path} && claude" in full
+    bare = finish_message(tmp_path, {"daw_export": "d"})
+    assert "song.scraft" not in bare and "daw-export/" in bare
+
+
 def test_unknown_parts_are_refused_before_separation(tmp_path):
     from suno2daw.pipeline import Options, check_parts, run
 

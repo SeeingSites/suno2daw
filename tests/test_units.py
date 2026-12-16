@@ -175,3 +175,13 @@ def test_lufs_calibration(tmp_path):
     res = compare(tmp_path / "quiet.wav", tmp_path / "mono.wav")
     assert res["lufs_diff"] == pytest.approx(-20.0, abs=0.05)
     assert any("quieter" in n for n in res["notes"])
+
+
+def test_finish_message_points_at_what_to_open(tmp_path):
+    from suno2daw.cli import finish_message
+
+    full = finish_message(tmp_path, {"session": "s", "preview": "p", "daw_export": "d"})
+    assert "song.scraft" in full and "renders/preview.wav" in full and "daw-export/" in full
+    assert f"cd {tmp_path} && claude" in full
+    bare = finish_message(tmp_path, {"daw_export": "d"})
+    assert "song.scraft" not in bare and "daw-export/" in bare

@@ -10,6 +10,20 @@ from pathlib import Path
 from . import __version__
 
 
+def finish_message(out: Path, report: dict) -> str:
+    """What to open after `run`: the report above is JSON for scripts, this is for the person."""
+    lines = [f"\nDone. Everything is in {out}:"]
+    if report.get("session"):
+        lines.append("  song.scraft          open it in WaveCraft or SoundCraft")
+    if report.get("preview"):
+        lines.append("  renders/preview.wav  listen to the rebuilt song")
+    if report.get("daw_export"):
+        lines.append("  daw-export/          MIDI and stems lined up at bar 1, for Ableton, Logic, FL Studio or any DAW")
+    lines.append("  report.json          the details printed above")
+    lines.append(f"To keep producing it with Claude Code: cd {out} && claude")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="suno2daw", description=__doc__)
     ap.add_argument("--version", action="version", version=f"suno2daw {__version__}")
@@ -109,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             report = run(opt)
             print(json.dumps(report, indent=2))
-            print(f"\nDone. Open the project with Claude Code:\n  cd {args.out} && claude", file=sys.stderr)
+            print(finish_message(args.out, report), file=sys.stderr)
         elif args.cmd == "analyze":
             from .analyze import analyze
             res = analyze(args.song, drums=args.drums, bpm=args.bpm)

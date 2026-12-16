@@ -185,3 +185,16 @@ def test_finish_message_points_at_what_to_open(tmp_path):
     assert f"cd {tmp_path} && claude" in full
     bare = finish_message(tmp_path, {"daw_export": "d"})
     assert "song.scraft" not in bare and "daw-export/" in bare
+
+
+def test_unknown_parts_are_refused_before_separation(tmp_path):
+    from suno2daw.pipeline import Options, check_parts, run
+
+    check_parts({"drums", "bass"})
+    check_parts(None)
+    with pytest.raises(ValueError, match="Choose from: drums,bass,piano,guitar,other,vocals"):
+        check_parts({"drums", "drum"})
+    # run() refuses before it looks for the song, so a missing file never gets that far.
+    with pytest.raises(ValueError, match="unknown part in --parts: keys"):
+        run(Options(out=tmp_path / "out", mix=tmp_path / "missing.mp3", parts={"keys"}))
+    assert not (tmp_path / "out").exists()

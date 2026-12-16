@@ -18,7 +18,7 @@ from .build import (Part, SessionPlan, audio_offset_seconds, find_soundcraft_cli
                     run_script)
 from .clean import clean_part, retime
 from .notes import DRUM_CHANNEL, write_midi
-from .roles import find_stems, role_of
+from .roles import ROLES, find_stems, role_of
 from .transcribe import transcribe
 
 
@@ -111,7 +111,16 @@ def prepare_input(src: Path, dest: Path, sr: int = 44100) -> Path:
     return dest
 
 
+def check_parts(parts: set[str] | None) -> None:
+    """Refuse unknown part names before anything slow (like separation) starts."""
+    unknown = sorted(set(parts or ()) - set(ROLES))
+    if unknown:
+        raise ValueError(f"unknown part{'s' if len(unknown) > 1 else ''} in --parts: {', '.join(unknown)}. "
+                         f"Choose from: {','.join(ROLES)}")
+
+
 def run(opt: Options) -> dict:
+    check_parts(opt.parts)
     out = opt.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     log = opt.log

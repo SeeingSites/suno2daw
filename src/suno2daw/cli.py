@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             opt = Options(
                 out=args.out, mix=args.song, stems=args.stems, bpm=args.bpm, snap_to_key=args.snap_key,
                 quantize_strength=args.quantize,
-                parts=set(args.parts.split(",")) if args.parts else None,
+                parts={p.strip().lower() for p in args.parts.split(",") if p.strip()} if args.parts else None,
                 keep_vocal_audio=not args.no_vocal_audio, soundcraft_cli=args.soundcraft,
                 render=not args.no_render, demucs_model=args.model,
                 stem_gate_db=args.stem_gate, remove_bleed=not args.keep_bleed,

@@ -175,3 +175,16 @@ def test_lufs_calibration(tmp_path):
     res = compare(tmp_path / "quiet.wav", tmp_path / "mono.wav")
     assert res["lufs_diff"] == pytest.approx(-20.0, abs=0.05)
     assert any("quieter" in n for n in res["notes"])
+
+
+def test_unknown_parts_are_refused_before_separation(tmp_path):
+    from suno2daw.pipeline import Options, check_parts, run
+
+    check_parts({"drums", "bass"})
+    check_parts(None)
+    with pytest.raises(ValueError, match="Choose from: drums,bass,piano,guitar,other,vocals"):
+        check_parts({"drums", "drum"})
+    # run() refuses before it looks for the song, so a missing file never gets that far.
+    with pytest.raises(ValueError, match="unknown part in --parts: keys"):
+        run(Options(out=tmp_path / "out", mix=tmp_path / "missing.mp3", parts={"keys"}))
+    assert not (tmp_path / "out").exists()
